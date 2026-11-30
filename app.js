@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.30.2';
+const APP_VERSION = '1.30.3';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -380,11 +380,20 @@ function mailSatir(o) {
   if (!o || !o.mailUrl || !/^https:\/\/mail\.google\.com\//.test(o.mailUrl)) return '';
   return `<div class="row" style="padding:8px 4px"><div class="mid"><div class="s">Kaynak mail${o.mailTarih ? ' · ' + esc(trT(String(o.mailTarih).slice(0, 10))) : ''}</div><div class="t" style="white-space:normal">${esc(o.mailKonu || 'Mail')}</div></div><div class="end"><a class="btn btn-s btn-sm" href="${esc(o.mailUrl)}" target="_blank" rel="noopener">📧 Aç</a></div></div>`;
 }
+// ═══ YENİ işareti: son 3 günde başkası/otomasyon (mail, dosya) tarafından eklenen ve bu cihazda henüz açılmamış teklif/siparişler ═══
+const YENI_GUN = 3, GORDUM = new Set(Array.isArray(lsGet('co_gordum', [])) ? lsGet('co_gordum', []) : []);
+function yeniMi(o) { if (!o || !o.at || GORDUM.has(o.id) || (o.by && o.by === ME)) return false; const t = new Date(o.at).getTime(); return !isNaN(t) && Date.now() - t < YENI_GUN * 864e5; }
+const yeniRozet = o => yeniMi(o) ? '<span class="yeni-rozet">YENİ</span>' : '';
+function gordum(id) {
+  if (!id || GORDUM.has(id)) return; GORDUM.add(id);
+  try { localStorage.setItem('co_gordum', JSON.stringify([...GORDUM].slice(-3000))); } catch (e) {}
+  document.querySelectorAll(`[data-teklif="${CSS.escape(id)}"] .yeni-rozet, [data-sp="${CSS.escape(id)}"] .yeni-rozet`).forEach(x => x.remove());
+}
 function teklifSatir(t, kisaMi) {
   const [l, c] = DURUM[t.durum] || DURUM.bekliyor;
   return `<button class="row" data-teklif="${esc(t.id)}">
     ${avatar(t.musteri)}
-    <div class="mid"><div class="t">${t.mailUrl ? '📧 ' : ''}${esc(t.musteri) || '—'}</div><div class="s">${esc(t.konu) || '—'}${kisaMi ? '' : ' · ' + esc(adi(t.by))}</div></div>
+    <div class="mid"><div class="t">${yeniRozet(t)}${t.mailUrl ? '📧 ' : ''}${esc(t.musteri) || '—'}</div><div class="s">${esc(t.konu) || '—'}${kisaMi ? '' : ' · ' + esc(adi(t.by))}</div></div>
     <div class="end"><span class="pill ${c}">${l}</span><div class="s num" style="font-size:11.5px;color:var(--fg3);margin-top:4px">${esc(t.no || '')} ${trKisa(t.tarih)}</div></div></button>`;
 }
 
@@ -674,7 +683,7 @@ function tekliflerCiz() {
 $('#tk-ara').oninput = tekliflerCiz;
 $('#tk-chips').onclick = e => { const c = e.target.closest('[data-tkf]'); if (c) { tkFiltre = c.dataset.tkf; tekliflerCiz(); } };
 function teklifDetay(id) {
-  const t = S.teklifler.find(x => x.id === id); if (!t) return;
+  const t = S.teklifler.find(x => x.id === id); if (!t) return; gordum(id);
   const opts = Object.entries(DURUM).map(([k, [l]]) => `<option value="${k}"${t.durum === k ? ' selected' : ''}>${l}</option>`).join('');
   const kal = Array.isArray(t.kalemler) && t.kalemler.length;
   const sh = sheet(t.musteri || 'Teklif', `

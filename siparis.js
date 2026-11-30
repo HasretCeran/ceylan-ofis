@@ -20,7 +20,7 @@ function spSatir(s) {
   const k = Array.isArray(s.kalemler) ? s.kalemler : [], gel = k.filter(x => x.geldi).length;
   const alt = [s.no, s.musteriSipNo ? 'PO ' + s.musteriSipNo : '', s.termin ? 'Termin ' + trT(s.termin) : '', k.length ? `${gel}/${k.length} kalem hazır` : '', (s.dosyalar || []).length ? '📎' + s.dosyalar.length : ''].filter(Boolean).join(' · ');
   return `<button class="row" data-sp="${esc(s.id)}">${avatar(s.musteri)}
-    <div class="mid"><div class="t">${s.mailUrl ? '📧 ' : ''}${esc(s.musteri || '—')}</div><div class="s">${esc(alt)}</div></div>
+    <div class="mid"><div class="t">${yeniRozet(s)}${s.mailUrl ? '📧 ' : ''}${esc(s.musteri || '—')}</div><div class="s">${esc(alt)}</div></div>
     <div class="end">${s.tutar ? `<b class="num" style="font-size:12.5px">${esc(s.tutar)}</b>` : ''}<span class="pill ${c}" style="margin-top:4px">${l}</span></div></button>`;
 }
 function siparislerCiz() {
@@ -370,7 +370,7 @@ function siparisForm(s = {}, teklif = null) {
 }
 
 function siparisDetay(id) {
-  const s = S.siparisler.find(x => x.id === id); if (!s) return;
+  const s = S.siparisler.find(x => x.id === id); if (!s) return; gordum(id);
   const k = Array.isArray(s.kalemler) ? s.kalemler : [], d = s.durum || 'alindi';
   const sh = sheet((s.no || 'Sipariş') + ' · ' + (s.musteri || ''), `
     <div class="sp-adim">${SADIM.map((x, i) => `<button class="sp-a${x === d ? ' on' : ''}${SADIM.indexOf(d) > i ? ' ok' : ''}" data-sd="${x}"><i></i><span>${SDURUM[x][0]}</span></button>`).join('')}</div>
