@@ -13,7 +13,7 @@ const spGecikti = s => spAcik(s) && s.termin && s.termin < bugun();
 function sipNo() {
   const y = new Date().getFullYear(), re = new RegExp('^SIP-' + y + '-(\\d+)$');
   const max = S.siparisler.reduce((m, s) => { const x = re.exec(s.no || ''); return x ? Math.max(m, +x[1]) : m; }, 0);
-  return 'SIP-' + y + '-' + String(max + 1).padStart(3, '0');
+  return 'SIP-' + y + '-' + String(Math.max(max, (NO_MAKS.siparis || {})[y] || 0) + 1).padStart(3, '0');
 }
 function spSatir(s) {
   const [l, c] = spGecikti(s) ? ['Termin geçti', 'p-red'] : (SDURUM[s.durum] || SDURUM.alindi);
