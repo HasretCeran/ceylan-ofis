@@ -18,7 +18,7 @@ function sipNo() {
 function spSatir(s) {
   const [l, c] = spGecikti(s) ? ['Termin geçti', 'p-red'] : (SDURUM[s.durum] || SDURUM.alindi);
   const k = Array.isArray(s.kalemler) ? s.kalemler : [], gel = k.filter(x => x.geldi).length;
-  const alt = [s.no, s.musteriSipNo ? 'PO ' + s.musteriSipNo : '', s.termin ? 'Termin ' + trT(s.termin) : '', k.length ? `${gel}/${k.length} kalem hazır` : '', (s.dosyalar || []).length ? '📎' + s.dosyalar.length : ''].filter(Boolean).join(' · ');
+  const alt = [s.no, s.by ? adi(s.by) : '', s.musteriSipNo ? 'PO ' + s.musteriSipNo : '', s.termin ? 'Termin ' + trT(s.termin) : '', k.length ? `${gel}/${k.length} kalem hazır` : '', (s.dosyalar || []).length ? '📎' + s.dosyalar.length : ''].filter(Boolean).join(' · ');
   return `<button class="row" data-sp="${esc(s.id)}">${avatar(s.musteri)}
     <div class="mid"><div class="t">${yeniRozet(s)}${s.mailUrl ? '📧 ' : ''}${esc(s.musteri || '—')}</div><div class="s">${esc(alt)}</div></div>
     <div class="end">${s.tutar ? `<b class="num" style="font-size:12.5px">${esc(s.tutar)}</b>` : ''}<span class="pill ${c}" style="margin-top:4px">${l}</span></div></button>`;
@@ -27,8 +27,8 @@ function siparislerCiz() {
   if (!$('#sp-list')) return;
   const q = ($('#sp-ara').value || '').toLocaleLowerCase('tr-TR');
   const chips = [['acik', 'Açık'], ['gecikti', 'Termin geçen'], ...Object.entries(SDURUM).map(([k, [l]]) => [k, l]), ['', 'Tümü']];
-  $('#sp-chips').innerHTML = chips.map(([k, l]) => `<button class="chip${spFiltre === k ? ' on' : ''}" data-spf="${k}">${l}</button>`).join('');
-  const l = S.siparisler.filter(s => (spFiltre === 'acik' ? spAcik(s) : spFiltre === 'gecikti' ? spGecikti(s) : !spFiltre || (s.durum || 'alindi') === spFiltre)
+  $('#sp-chips').innerHTML = benimChip() + chips.map(([k, l]) => `<button class="chip${spFiltre === k ? ' on' : ''}" data-spf="${k}">${l}</button>`).join('');
+  const l = S.siparisler.filter(benimMi).filter(s => (spFiltre === 'acik' ? spAcik(s) : spFiltre === 'gecikti' ? spGecikti(s) : !spFiltre || (s.durum || 'alindi') === spFiltre)
     && (!q || [s.musteri, s.no, s.musteriSipNo, s.teklifNo, s.not].join(' ').toLocaleLowerCase('tr-TR').includes(q)))
     .sort((a, b) => (spGecikti(b) - spGecikti(a)) || (a.termin || '9999').localeCompare(b.termin || '9999') || (b.tarih || '').localeCompare(a.tarih || ''));
   $('#sp-list').innerHTML = l.length ? l.map(spSatir).join('') : '<div class="empty">Sipariş yok</div>';
