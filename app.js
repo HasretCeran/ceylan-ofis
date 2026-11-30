@@ -85,6 +85,8 @@ const S = {stok: [], musteri: [], hareket: [], gorevler: [], teklifler: [], sipa
 let P = {};            // profiller: id → {ad, rol}
 let ME = null;         // giriş yapan kullanıcı id
 let IS_OWNER = false;
+let YETKI = new Set();   // ek yetkiler: teklif_sil, satinalma, finans (yönetici hepsine sahip)
+const yetkili = y => IS_OWNER || YETKI.has(y);
 const STOK_DURUM = {bitti: true, toplam: 0};   // ürün listesi arkadan yüklenir; bitmeden arama sonuçları eksik olabilir
 let IS_DEPO = false; // depo / sevkiyat: giriş yapan her kullanıcıya açık
 let IS_FIN = false; // bakiye görme yetkisi: yönetici + finans yetkisi verilenler
@@ -191,7 +193,7 @@ async function ayarYukle() {
 }
 async function profilYukle() {
   const {data, error} = await sb.from('profiles').select('id,ad,rol,finans,depo,aktif,kullanici');
-  if (!error && data) { P = {}; data.forEach(p => { P[p.id] = {ad: p.ad, rol: p.rol, finans: !!p.finans, depo: !!p.depo, aktif: p.aktif !== false, kullanici: p.kullanici || ''}; }); }
+  if (!error && data) { P = {}; data.forEach(p => { P[p.id] = {ad: p.ad, rol: p.rol, finans: !!p.finans, depo: !!p.depo, aktif: p.aktif !== false, kullanici: p.kullanici || '', yetki: Array.isArray(p.yetki) ? p.yetki : []}; }); }
 }
 function hata(e) {
   const m = (e && (e.message || e.code)) || '';
@@ -237,7 +239,7 @@ document.addEventListener('click', e => {
 function git(p) {
   gizleTutar();
   if (!BASLIK[p]) p = 'dashboard';
-  if ((p === 'finans' || p === 'entegrasyon') && !IS_OWNER) p = 'dashboard';
+  if ((p === 'finans' && !yetkili('finans')) || (p === 'entegrasyon' && !IS_OWNER)) p = 'dashboard';
   if (p === 'depo' && !IS_DEPO) p = 'siparisler';
   if (p === 'musteri' && !IS_FIN) p = 'dashboard';   // cariler / borç: sadece yönetici + finans yetkisi verilenler
   aktifSayfa = p;
@@ -323,7 +325,7 @@ function menuAc() {
   <div class="menu-grp">Yönetim</div><div class="rows menu-list">
     ${r('rapor', 'chart', 'Satış Raporu', 'Teklif, sipariş, dönüşüm, takip')}
     ${r('satinalma', 'bag', 'Satınalma', 'Tedarikçi fiyat talebi, borç, alım takibi')}
-    ${IS_OWNER ? r('finans', 'chart', 'Finans Raporu', 'Alacak, tahsilat, dönüşüm', 1) : ''}
+    ${yetkili('finans') ? r('finans', 'chart', 'Finans Raporu', 'Alacak, tahsilat, dönüşüm', 1) : ''}
     ${IS_OWNER ? r('entegrasyon', 'plug', 'Entegrasyonlar', 'Mail şablonu', 1) : ''}
     ${r('ayarlar', 'gear', 'Ayarlar', 'Hesap, şifre, görünüm')}
   </div>`);
@@ -698,7 +700,7 @@ function teklifDetay(id) {
       return `<div class="vu-h" style="padding-left:0">Sipariş durumu <span>${kk.filter((k, i) => gec[i] >= (Number(k.miktar) || 1)).length}/${kk.length} kalem siparişe geçti</span></div><div class="rows">${kk.map((k, i) => { const m = Number(k.miktar) || 1, g = gec[i]; return `<div class="row" style="padding:7px 4px"><div class="mid"><div class="t" style="font-size:13px;white-space:normal">${esc(k.ref || k.aciklama || '—')}</div></div><div class="end"><span class="pill ${g >= m ? 'p-green' : g > 0 ? 'p-orange' : 'p-gray'}">${g >= m ? 'Siparişte' : g > 0 ? g + '/' + m + ' siparişte' : 'Sipariş yok'}</span></div></div>`; }).join('')}</div>${kalanVar ? `<button class="btn btn-s btn-block" data-td="kalan" style="margin:8px 0 12px">Kalan kalemleri siparişe geçir</button>` : ''}`; })() : ''}
     <div class="f"><label for="td-durum">Durum</label><select class="sel" id="td-durum">${opts}</select></div>
     ${kal ? `<button class="btn btn-s btn-block" data-td="onizle" style="margin-top:12px">${ikon('doc')}Önizle</button><div class="fg3" style="margin-top:8px"><button class="btn btn-s btn-sm" data-td="pdf">${ikon('down')}PDF</button><button class="btn btn-s btn-sm" data-td="excel">${ikon('down')}Excel</button><button class="btn btn-p btn-sm" data-td="gonder">${ikon('send')}Gönder</button></div>` : '<p style="font-size:12px;color:var(--fg3);margin-top:10px">Bu teklif uygulama öncesinden; kalem detayı yok.</p>'}
-    ${IS_OWNER ? `<button class="btn btn-d btn-sm" id="td-sil" style="margin-top:14px">${ikon('trash')}Teklifi sil</button>` : ''}`,
+    ${yetkili('teklif_sil') ? `<button class="btn btn-d btn-sm" id="td-sil" style="margin-top:14px">${ikon('trash')}Teklifi sil</button>` : ''}`,
     [
       ...(kal ? [{label: 'Düzenle', onClick: () => tfAc(id)}] : []),
       ...(S.siparisler.some(x => x.teklifId === id) ? [{label: 'Siparişi aç', onClick: () => { setTimeout(() => siparisDetay(S.siparisler.find(x => x.teklifId === id).id), 0); }}] : [{label: 'Siparişe dönüştür', onClick: () => { setTimeout(() => siparisForm({}, t), 0); }}]),
@@ -1160,7 +1162,7 @@ function barlar(el, items) {
   el.innerHTML = items.map(([ad, val, txt, renk]) => `<div class="bar-row"><div class="nm">${esc(ad)}</div><div class="tr"><i style="width:${Math.max(3, val / max * 100)}%;${renk ? 'background:' + renk : ''}"></i></div><div class="v">${esc(txt)}</div></div>`).join('');
 }
 function finansCiz() {
-  if (!IS_OWNER) return;
+  if (!yetkili('finans')) return;
   const o = alacakOzet();
   $('#f-alacak').textContent = '₺' + fmt(o.toplam);
   $('#f-alacak-sub').textContent = cariler().filter(m => m.durum !== 'tahsil' && Number(m.alacak) > 0).length.toLocaleString('tr-TR') + ' açık alacak · ' + cariler().filter(m => Number(m.alacak) > 0 && vadeGecti(m)).length + ' vadesi geçmiş · borcumuz ' + kisa(o.borc) + (o.borcGecmis ? ' (' + kisa(o.borcGecmis) + ' vadesi geçmiş)' : '');
@@ -1182,18 +1184,20 @@ function finansCiz() {
 function rolUygula() {
   const p = P[ME] || {};
   IS_OWNER = DEMO || p.rol === 'sahip';
-  IS_FIN = IS_OWNER || !!p.finans;
+  YETKI = new Set(DEMO ? [] : (p.yetki || []));
+  IS_FIN = IS_OWNER || !!p.finans || YETKI.has('finans');
   IS_DEPO = true;
   $$('.depo-only').forEach(e => e.hidden = !IS_DEPO);
   $$('.fin-only').forEach(e => e.hidden = !IS_FIN);
-  $$('.owner-fin').forEach(e => e.hidden = !IS_OWNER);   // alacak / vadesi geçen / tahsilat toplamları: sadece yönetici
+  $$('.owner-fin').forEach(e => e.hidden = !yetkili('finans'));
+  $$('.finy-only').forEach(e => e.hidden = !yetkili('finans'));   // alacak / vadesi geçen / tahsilat toplamları: sadece yönetici
   gizleTutar();
   cariKirli = true;
   $$('.owner-only').forEach(e => e.hidden = !IS_OWNER);
   $$('[data-adim]').forEach(e => e.textContent = p.ad || 'Kullanıcı');
   $$('[data-rolum]').forEach(e => e.textContent = IS_OWNER ? 'Yönetici' : 'Çalışan');
   $$('[data-avatar]').forEach(e => e.textContent = bas(p.ad));
-  if ((!IS_OWNER && (aktifSayfa === 'finans' || aktifSayfa === 'entegrasyon')) || (!IS_FIN && aktifSayfa === 'musteri')) git('dashboard');
+  if ((!yetkili('finans') && aktifSayfa === 'finans') || (!IS_OWNER && aktifSayfa === 'entegrasyon') || (!IS_FIN && aktifSayfa === 'musteri')) git('dashboard');
   if (IS_OWNER) ekipCiz();
   if (typeof saYukle === 'function') saYukle();
 }
@@ -1233,7 +1237,7 @@ function ekipCiz() {
   const box = $('#ekip-list');
   if (DEMO) { box.innerHTML = '<div class="empty">Demo modunda ekip yok</div>'; return; }
   box.innerHTML = Object.entries(P).sort((a, b) => (a[1].ad || '').localeCompare(b[1].ad || '', 'tr')).map(([id, p]) => {
-    const alt = [p.kullanici ? '@' + p.kullanici : '', p.rol === 'sahip' ? 'Yönetici' : p.finans ? 'Çalışan · bakiye yetkili' : 'Çalışan'].filter(Boolean).join(' · ');
+    const alt = [p.kullanici ? '@' + p.kullanici : '', p.rol === 'sahip' ? 'Yönetici' : ['Çalışan', p.finans && 'bakiye', ...(p.yetki || []).map(y => ({teklif_sil: 'teklif silme', satinalma: 'satınalma', finans: 'finans'})[y])].filter(Boolean).join(' · ')].filter(Boolean).join(' · ');
     return `<button class="row" data-uye="${esc(id)}"><div class="avatar" style="${p.aktif === false ? 'background:var(--fg3)' : ''}">${esc(bas(p.ad))}</div><div class="mid"><div class="t">${esc(p.ad) || '—'}${id === ME ? ' (sen)' : ''}</div><div class="s">${esc(alt)}</div></div>${p.aktif === false ? '<span class="pill p-red">Erişim durduruldu</span>' : ikon('right')}</button>`;
   }).join('');
 }
@@ -1287,6 +1291,9 @@ $('#uye-ekle').onclick = () => {
     <div class="f"><label for="ye-kul">Kullanıcı adı *</label><input class="inp" id="ye-kul" autocapitalize="none" spellcheck="false" placeholder="ör. ahmet" autocomplete="off"></div>
     <div class="f"><label for="ye-sif">Geçici şifre *</label><div style="display:flex;gap:8px"><input class="inp" id="ye-sif" value="${sif}" autocomplete="new-password" style="font-family:monospace"><button class="btn btn-s" type="button" id="ye-yeni">Yeni</button></div></div>
     <label class="chk"><input type="checkbox" id="ye-fin"> Cari bakiyeleri ve tahsilatları görebilir</label>
+    <label class="chk"><input type="checkbox" id="ue-y-teklif_sil"${(p.yetki || []).includes('teklif_sil') || p.rol === 'sahip' ? ' checked' : ''}${p.rol === 'sahip' ? ' disabled' : ''}> Teklif silebilir</label>
+    <label class="chk"><input type="checkbox" id="ue-y-satinalma"${(p.yetki || []).includes('satinalma') || p.rol === 'sahip' ? ' checked' : ''}${p.rol === 'sahip' ? ' disabled' : ''}> Satınalma yetkilisi (talep / tedarikçi silme, kârlılık)</label>
+    <label class="chk"><input type="checkbox" id="ue-y-finans"${(p.yetki || []).includes('finans') || p.rol === 'sahip' ? ' checked' : ''}${p.rol === 'sahip' ? ' disabled' : ''}> Finans yetkilisi (alacak toplamları, Finans Raporu, tahsilat silme)</label>
   </div>`, [{label: 'Vazgeç', onClick: () => {}}, {label: 'Ekle', cls: 'btn-p', onClick: async ov => {
     const ad = v(ov, 'ye-ad'), kul = kulAdi(v(ov, 'ye-kul')), sifre = v(ov, 'ye-sif');
     if (!ad || !kul) { toast('Ad soyad ve kullanıcı adı gerekli'); return false; }
@@ -1312,7 +1319,7 @@ $('#ekip-list').onclick = e => {
       <button class="btn btn-s btn-sm" id="ue-sifre">Şifre sıfırla</button>
       ${p.aktif === false ? '<button class="btn btn-s btn-sm" id="ue-ac">Erişimi tekrar aç</button>' : '<button class="btn btn-d btn-sm" id="ue-durdur">Erişimi durdur</button>'}</div>`}</div>`,
     [{label: 'Vazgeç', onClick: () => {}}, {label: 'Kaydet', cls: 'btn-p', onClick: async ov => {
-      const {error} = await sb.from('profiles').update({ad: v(ov, 'ue-ad'), rol: ben ? p.rol : v(ov, 'ue-rol'), finans: ov.querySelector('#ue-fin').checked}).eq('id', id);
+      const {error} = await sb.from('profiles').update({ad: v(ov, 'ue-ad'), rol: ben ? p.rol : v(ov, 'ue-rol'), finans: ov.querySelector('#ue-fin').checked || ov.querySelector('#ue-y-finans').checked, yetki: ['teklif_sil', 'satinalma', 'finans'].filter(y => ov.querySelector('#ue-y-' + y).checked)}).eq('id', id);
       if (error) { hata(error); return false; } await profilYukle(); rolUygula(); hepsiniCiz(); toast('✅ Güncellendi');
     }}]);
   const sf = sh.el.querySelector('#ue-sifre');
