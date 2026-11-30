@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.30.5';
+const APP_VERSION = '1.31.0';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -201,7 +201,7 @@ function hata(e) {
   else if (/fetch|network|Failed/i.test(m)) toast('⚠️ İnternet bağlantısı yok, tekrar dene', 3500);
   else toast('⚠️ Kaydedilemedi: ' + m.slice(0, 60), 3500);
 }
-async function kaydet(col, obj) { return BE.yaz(col, obj.id ? obj : {...obj, id: newId()}); }
+async function kaydet(col, obj) { const ok = await BE.yaz(col, obj.id ? obj : {...obj, id: newId()}); if (ok && (col === 'teklifler' || col === 'siparisler')) noTazele(); return ok; }
 const adi = id => !id ? '—' : id === ME ? 'Sen' : (P[id] && P[id].ad) || 'Ekip üyesi';
 
 function setSync(cls, txt) { const s = $('#sync'); s.className = 'sync ' + cls; s.querySelector('span').textContent = txt; }
@@ -561,7 +561,10 @@ function oklaSec(inp, liste, sel = '.row') {
 
 // Teklif no: tüm ekip için tek, ardışık sayı (en büyük numaranın bir fazlası)
 function noSayi(no) { const x = /^(?:TKF-\d{4}-)?0*(\d{1,6})$/.exec(String(no || '').trim()); return x ? +x[1] : 0; }
-function otoNo() { return String(S.teklifler.reduce((m, t) => Math.max(m, noSayi(t.no)), 0) + 1); }
+// Kullanıcı sadece kendi tekliflerini görür; numara çakışmasın diye en büyük numarayı sunucudan (no_maks) alırız
+const NO_MAKS = {teklif: 0, siparis: {}};
+async function noTazele() { if (DEMO || !sb) return; try { const {data} = await sb.rpc('no_maks'); if (data) { NO_MAKS.teklif = data.teklif || 0; NO_MAKS.siparis = data.siparis || {}; } } catch (e) { console.warn('no_maks', e); } }
+function otoNo() { return String(Math.max(NO_MAKS.teklif, S.teklifler.reduce((m, t) => Math.max(m, noSayi(t.no)), 0)) + 1); }
 function tfMeta() {
   if (!$('#tf-no').value.trim()) { $('#tf-no').value = tfId ? ((S.teklifler.find(t => t.id === tfId) || {}).no || otoNo()) : otoNo(); lsSet('co_tf_meta', Object.fromEntries(TF.map(x => [x, $('#tf-' + x).value]))); }
   return Object.fromEntries(TF.map(a => [a, $('#tf-' + a).value.trim()]));
@@ -1386,7 +1389,7 @@ async function uygulamayiAc() {
   $('#login').hidden = true;
   try {
     if (!DEMO) { const {data} = await sb.auth.getUser(); ME = data.user && data.user.id; }
-    await BE.yukle();
+    await BE.yukle(); noTazele();
   } catch (e) {
     $('#splash').hidden = true; $('#app').hidden = false; setSync('err', 'Bağlantı yok'); hata(e);
   }
