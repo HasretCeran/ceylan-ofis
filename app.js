@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.31.0';
+const APP_VERSION = '1.31.1';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -678,11 +678,15 @@ $('#tf-gonder').onclick = () => cikti('gonder', tfVeri(), true);
 // TEKLİF GEÇMİŞİ
 // ═══════════════════════════════════════════
 let tkFiltre = '';
+let BENIM = lsGet('co_benim', false);   // listede sadece kendi oluşturduğum kayıtlar
+const benimChip = () => `<button class="chip${BENIM ? ' on' : ''}" data-benim="1">👤 Benim</button>`;
+const benimMi = x => !BENIM || (x.by && x.by === ME);
+document.addEventListener('click', e => { if (!e.target.closest('[data-benim]')) return; BENIM = !BENIM; lsSet('co_benim', BENIM); tekliflerCiz(); if (typeof siparislerCiz === 'function') siparislerCiz(); });
 function tekliflerCiz() {
   const q = $('#tk-ara').value.toLowerCase();
   const chips = [['', 'Tümü'], ['acik', 'Açık'], ...Object.entries(DURUM).map(([k, [l]]) => [k, l])];
-  $('#tk-chips').innerHTML = chips.map(([k, l]) => `<button class="chip${tkFiltre === k ? ' on' : ''}" data-tkf="${k}">${l}</button>`).join('');
-  const l = tekSirali().filter(t => (!tkFiltre || (tkFiltre === 'acik' ? ACIK.includes(t.durum || 'bekliyor') : t.durum === tkFiltre)) && (!q || [t.musteri, t.konu, t.no].join(' ').toLowerCase().includes(q)));
+  $('#tk-chips').innerHTML = benimChip() + chips.map(([k, l]) => `<button class="chip${tkFiltre === k ? ' on' : ''}" data-tkf="${k}">${l}</button>`).join('');
+  const l = tekSirali().filter(benimMi).filter(t => (!tkFiltre || (tkFiltre === 'acik' ? ACIK.includes(t.durum || 'bekliyor') : t.durum === tkFiltre)) && (!q || [t.musteri, t.konu, t.no].join(' ').toLowerCase().includes(q)));
   $('#tk-list').innerHTML = l.length ? l.map(t => teklifSatir(t)).join('') : '<div class="empty">Teklif bulunamadı</div>';
 }
 $('#tk-ara').oninput = tekliflerCiz;
