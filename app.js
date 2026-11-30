@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.30.3';
+const APP_VERSION = '1.30.4';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -91,7 +91,7 @@ let IS_FIN = false; // bakiye görme yetkisi: yönetici + finans yetkisi verilen
 let sb = null;
 // Ayarlar (yönetici düzenler): teklif varsayılanları, mail şablonu, DİA bilgileri
 const A = {
-  teklif: {odeme: '', teslimYeri: '', teslimSure: '', gecerli: '15 gün', sartlar: ['Fiyatlarımızda KDV hariçtir. Ayrıca ilave edilecektir.', 'Sipariş kabulü imzalı ve kaşeli olarak işleme alınır.', 'Aksi belirtilmediği sürece nakliye ücreti müşteriye aittir.', 'Döviz cinsinden verilen fiyatlar fatura tarihindeki TCMB satış kuru üzerinden TL olarak fiyatlandırılacaktır.']},
+  teklif: {odeme: '', teslimYeri: '', teslimSure: '', gecerli: '1 gün', sartlar: ['Fiyatlarımızda KDV hariçtir. Ayrıca ilave edilecektir.', 'Sipariş kabulü imzalı ve kaşeli olarak işleme alınır.', 'Aksi belirtilmediği sürece nakliye ücreti müşteriye aittir.', 'Döviz cinsinden verilen fiyatlar fatura tarihindeki TCMB satış kuru üzerinden TL olarak fiyatlandırılacaktır.']},
   mail: {konu: '{no} numaralı teklifimiz — Ceylan Otomasyon', govde: 'Sayın {ilgili},\n\n{konu} konulu teklifimiz ekte bilgilerinize sunulmuştur.\n\nSaygılarımızla,\n{hazirlayan}\nCeylan Endüstriyel Otomasyon\nTel: 0262 646 20 52'},
   kur: {},   // TCMB döviz satış kuru (günlük otomatik): {usd, eur, tarih, kaynak, gecmis}
   dia: {sunucu: '', firmaKodu: '', donemKodu: '', kullanici: '', aktar: {cari: true, stok: true, hareket: false}},
@@ -606,9 +606,9 @@ document.addEventListener('click', e => { if (!e.target.closest('#tf-tcmb-kullan
   $('#tf-kurUsd').value = k.usd; $('#tf-kurEur').value = k.eur; ['kurUsd', 'kurEur'].forEach(i => $('#tf-' + i).dispatchEvent(new Event('input', {bubbles: true}))); toast('TCMB kuru yazıldı'); });
 function tfVarsayilan() {
   tcmbKurCiz();
-  const d = A.teklif;
+  const d = A.teklif;   // opsiyon her yeni teklifte 1 gün; elle değiştirilebilir
   const taslak = lsGet('co_tf_meta', {});
-  [['odeme', d.odeme], ['teslimYeri', d.teslimYeri], ['teslimSure', d.teslimSure], ['gecerli', d.gecerli]].forEach(([k, val]) => {
+  [['odeme', d.odeme], ['teslimYeri', d.teslimYeri], ['teslimSure', d.teslimSure], ['gecerli', '1 gün']].forEach(([k, val]) => {
     const e = $('#tf-' + k); if (!val || taslak[k]) return;
     if (e.tagName === 'SELECT') { if ([...e.options].some(o => o.value === val)) e.value = val; } else if (!e.value) e.value = val;
   });
