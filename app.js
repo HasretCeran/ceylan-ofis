@@ -1355,7 +1355,7 @@ $('#kur-btn').onclick = async () => { if (!kurPrompt) return; kurPrompt.prompt()
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-async function surumKontrol() {
+async function surumKontrol(acilis) {
   try {
     const r = await fetch('version.json?t=' + Date.now(), {cache: 'no-store'}); if (!r.ok) return;
     const j = await r.json();
@@ -1363,13 +1363,14 @@ async function surumKontrol() {
       // Uygulama yeni açıldıysa sessizce yenile; kullanım ortasındaysa sor
       // Her yeni sürüm için en fazla bir kez otomatik yenile (döngüye girmesin)
       let denendi = false; try { denendi = sessionStorage.getItem('co_yenile_' + j.v) === '1'; sessionStorage.setItem('co_yenile_' + j.v, '1'); } catch (e) { denendi = true; }
-      if (!denendi && !$('.overlay') && !document.activeElement.matches('input,textarea,select')) location.reload();   // açık form / yazı yazılırken değilse sessizce yeni sürüme geç
-      else $('#upd-banner').hidden = false;
+      if (acilis && !denendi && !$('.overlay') && !document.activeElement.matches('input,textarea,select')) location.reload();   // açık form / yazı yazılırken değilse sessizce yeni sürüme geç
+      else { let gizli = false; try { gizli = sessionStorage.getItem('co_gizle_' + j.v) === '1'; } catch (e) {} if (!gizli) { $('#upd-banner').hidden = false; $('#upd-banner').dataset.v = j.v; } }   // kapatılan sürüm için bir daha sormaz
     }
   } catch (e) {}
 }
 $('#upd-btn').onclick = () => location.reload();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') surumKontrol(); });
+$('#upd-x').onclick = () => { $('#upd-banner').hidden = true; try { sessionStorage.setItem('co_gizle_' + ($('#upd-banner').dataset.v || ''), '1'); } catch (e) {} };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') surumKontrol(false); });
 
 // ═══════════════════════════════════════════
 // BAŞLAT
@@ -1408,7 +1409,7 @@ async function uygulamayiAc() {
     document.addEventListener('visibilitychange', () => { if (document.hidden) gizli = Date.now(); else if (gizli && Date.now() - gizli > 20000) BE.tazele(); });
     window.addEventListener('online', () => BE.tazele());
   }
-  setTimeout(surumKontrol, 1500);
+  setTimeout(() => surumKontrol(true), 1500);
 }
 
 (async () => {
