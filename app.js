@@ -1364,7 +1364,7 @@ async function surumKontrol(acilis) {
       // Her yeni sürüm için en fazla bir kez otomatik yenile (döngüye girmesin)
       let denendi = false; try { denendi = sessionStorage.getItem('co_yenile_' + j.v) === '1'; sessionStorage.setItem('co_yenile_' + j.v, '1'); } catch (e) { denendi = true; }
       if (acilis && !denendi && !$('.overlay') && !document.activeElement.matches('input,textarea,select')) location.reload();   // açık form / yazı yazılırken değilse sessizce yeni sürüme geç
-      else { let gizli = false; try { gizli = sessionStorage.getItem('co_gizle_' + j.v) === '1'; } catch (e) {} if (!gizli) { $('#upd-banner').hidden = false; $('#upd-banner').dataset.v = j.v; } }   // kapatılan sürüm için bir daha sormaz
+      else if (j.v.split('.').slice(0, 2).join('.') !== APP_VERSION.split('.').slice(0, 2).join('.')) { let gizli = false; try { gizli = sessionStorage.getItem('co_gizle_' + j.v) === '1'; } catch (e) {} if (!gizli) { $('#upd-banner').hidden = false; $('#upd-banner').dataset.v = j.v; } }   // kapatılan sürüm için bir daha sormaz
     }
   } catch (e) {}
 }
