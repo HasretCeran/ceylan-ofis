@@ -758,7 +758,7 @@ async function teklifIceAl(dosyalar) {
       for (const i of secili) {
         const t = {...sonuc[i].t}; t.musteri = ov.querySelector(`[data-musteri="${i}"]`).value.trim() || t.musteri; delete t.musteriTahmin;
         const var_ = ayni(t);
-        const obj = {...(var_ || {}), ...t, id: var_ ? var_.id : newId(), no: t.no || (var_ && var_.no) || otoNo(), durum, tutar: toplamYazi(t.kalemler), iceAktarim: bugun()};
+        const obj = {...(var_ || {}), ...t, id: var_ ? var_.id : newId(), no: (var_ && var_.no) || otoNo(), dosyaNo: t.no || (var_ && var_.dosyaNo) || '', durum, tutar: toplamYazi(t.kalemler), iceAktarim: bugun()};
         if (await kaydet('teklifler', obj)) n++;
       }
       toast(`✅ ${n} teklif kaydedildi`, 3500);
