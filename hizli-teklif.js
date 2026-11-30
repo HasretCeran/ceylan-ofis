@@ -202,7 +202,7 @@
     if (sablon) {
       sh.kapat();
       const bos = !$('#tf-musteri').value.trim();
-      if (bos) { ['musteri', 'ilgili', 'telefon', 'konu', 'odeme', 'gecerli', 'teslimYeri', 'kurUsd', 'kurEur'].forEach(k => { const el = $('#tf-' + k); if (el && sablon[k]) el.value = sablon[k]; }); }
+      if (bos) { ['musteri', 'ilgili', 'telefon', 'konu', 'odeme', 'teslimYeri', 'kurUsd', 'kurEur'].forEach(k => { const el = $('#tf-' + k); if (el && sablon[k]) el.value = sablon[k]; }); }
       sablon.kalemler.forEach(k => kalemler.push(k)); kalemlerCiz();
       toast('✅ Şablondan ' + sablon.kalemler.length + ' kalem aktarıldı'); adim(bos && !sablon.musteri ? 1 : 2); return;
     }
