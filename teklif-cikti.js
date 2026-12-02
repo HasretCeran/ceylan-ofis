@@ -292,7 +292,19 @@
   // Telefon / Safari / Firefox ya da ayar kapalıysa normal indirme.
   const masaustuAcik = () => { try { return !!window.showSaveFilePicker && localStorage.getItem('co_indir_masaustu') !== '0'; } catch (e) { return !!window.showSaveFilePicker; } };
   const TIPLER = {xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Excel'], pdf: ['application/pdf', 'PDF']};
+  // Telefon: PDF/Excel'i "blob:" adresli sekmede açmak yerine paylaşım menüsüyle dosya olarak ver.
+  // (Açılan sekmeden Mail'e paylaşınca maile "blob:https://…" linki de ekleniyordu.)
+  const mobilMi = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+  async function dosyaPaylas(blob, ad) {
+    try {
+      const file = new File([blob], ad, {type: blob.type || (/\.pdf$/i.test(ad) ? 'application/pdf' : 'application/octet-stream')});
+      if (!(navigator.canShare && navigator.canShare({files: [file]}))) return false;
+      await navigator.share({files: [file]});            // yalnız dosya: link/metin yok
+      return true;
+    } catch (e) { return !!(e && e.name === 'AbortError'); } // vazgeçtiyse indirmeye düşme
+  }
   async function indir(blob, ad, sade) {
+    if (!sade && mobilMi() && await dosyaPaylas(blob, ad)) return;
     if (sade || !masaustuAcik()) return indirSade(blob, ad);
     const uz = (/\.(\w+)$/.exec(ad) || [])[1] || '', t = TIPLER[uz.toLowerCase()];
     try {
