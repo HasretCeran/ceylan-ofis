@@ -217,6 +217,15 @@
     return sh;
   }
 
+  // Teklif formunun başındaki "Hızlı teklif" ile başlanırsa önceki tekliften kalan kalemler temizlenir.
+  // (Kalemler adımındaki "Dosya / fotoğraftan ekle" ise mevcut teklife ekler.)
+  let YENI = false;
+  function oncekiniTemizle() {
+    if (!YENI) return; YENI = false;
+    if (typeof tfId !== 'undefined' && tfId && typeof tfYeni === 'function') { tfYeni(); return; }   // kayıtlı eski teklif açıksa: tamamen yeni teklif
+    kalemler.length = 0; if (typeof tfSakla === 'function') tfSakla();                              // kaydedilmemiş taslak: yazılan müşteri kalır, kalemler silinir
+  }
+
   async function hizliTeklif(dosyalar, metin) {
     if (!S.stok.length) { toast('Ürün listesi henüz yüklenmedi, birkaç saniye sonra tekrar dene'); return; }
     dizin();
@@ -229,7 +238,7 @@
       sh.kapat();
       const bos = !$('#tf-musteri').value.trim();
       if (bos) { ['musteri', 'ilgili', 'telefon', 'konu', 'odeme', 'teslimYeri', 'kurUsd', 'kurEur'].forEach(k => { const el = $('#tf-' + k); if (el && sablon[k]) el.value = sablon[k]; }); }
-      sablon.kalemler.forEach(k => kalemler.push(k)); kalemlerCiz();
+      oncekiniTemizle(); sablon.kalemler.forEach(k => kalemler.push(k)); kalemlerCiz();
       toast('✅ Şablondan ' + sablon.kalemler.length + ' kalem aktarıldı'); adim(bos && !sablon.musteri ? 1 : 2); return;
     }
 
@@ -262,6 +271,8 @@
     f.firstChild.onclick = () => sh.kapat();
     f.lastChild.onclick = () => {
       let n = 0;
+      if (![...sh.el.querySelectorAll('[data-hz]')].some(cb => cb.checked)) { toast('Eklenecek kalem seçilmedi'); return; }
+      oncekiniTemizle();
       sh.el.querySelectorAll('[data-hz]').forEach(cb => {
         if (!cb.checked) return;
         const id = cb.dataset.hz, m = Number(sh.el.querySelector(`[data-hzm="${id}"]`).value) || 1;
@@ -304,12 +315,14 @@
     f.firstChild.onclick = () => sh.kapat();
     f.lastChild.onclick = () => {
       if (!sec.length) { toast('Önce ürün seç'); return; }
+      oncekiniTemizle();
       sec.forEach(r => kalemler.push({ref: r.u.ref || '', aciklama: r.u.aciklama || '', marka: r.u.marka || '', miktar: r.miktar, birim: r.u.birim || 'Adet', fiyat: r.u.fiyat || '', para: r.u.para || '€', iskonto: 0}));
       sh.kapat(); kalemlerCiz(); toast('✅ ' + sec.length + ' kalem teklife eklendi');
       if (!$('#tf-musteri').value.trim()) { adim(1); toast('Kalemler eklendi — müşteri adını yazıp devam et', 3500); $('#tf-musteri').focus(); } else adim(2);
     };
   }
-  function ac() {
+  function ac(yeni) {
+    YENI = !!yeni;
     const sh = sheet('Hızlı teklif', `<div class="fg">
       <p class="note">Müşterinin gönderdiği <b>fotoğraf, ekran görüntüsü, PDF, Excel</b> ya da <b>WhatsApp/mail metni</b>nden ürün kodlarını okuyup fiyat listesindeki ürünlerle eşleştirir. Teklif yine Ceylan şablonunda çıkar.</p>
       <button type="button" class="btn btn-p btn-block" id="hz-ara-btn">${ikon('search')}Ürün kodu / açıklama yazarak seç</button>
@@ -319,7 +332,7 @@
     sh.el.querySelector('#hz-ara-btn').onclick = () => { sh.kapat(); setTimeout(() => hizliSec(), 0); };
     sh.el.querySelector('#hz-dosya').onchange = e => { const fl = [...e.target.files]; if (!fl.length) return; sh.kapat(); hizliTeklif(fl); };
   }
-  window.hizliTeklif = hizliTeklif;
+  window.hizliTeklif = (d, m) => { YENI = false; return hizliTeklif(d, m); };   // sürükle-bırak: mevcut teklife ekler
   // Bir dosyanın düz metin satırları (sipariş formu okuma için)
   window.hzMetin = async (f, durum = () => {}, cift = false) => {
     const ad = (f.name || '').toLowerCase(), tur = (f.type || '') + ' ' + ad;
@@ -336,5 +349,5 @@
     return r;
   };
   window.hzExcelKalemler = async f => { dizin(); return excelKalemler(f); };
-  document.querySelectorAll('[data-act="hizli-teklif"]').forEach(b => b.onclick = ac);
+  document.querySelectorAll('[data-act="hizli-teklif"]').forEach(b => b.onclick = () => ac(b.classList.contains('hz-btn')));
 })();
