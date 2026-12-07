@@ -57,16 +57,38 @@
         return {u: b.u, miktar: miktarBul(b.son + 1, bit) || miktarBul(bas, b.i) || 1, kaynak: line};
       });
     }
-    // eşleşmeyen ama ürün satırına benzeyen satır
+    // eşleşmeyen ama ürün satırına benzeyen satır (başlık / şart / not satırları alınmaz)
+    if (URUN_DEGIL.test(line) || /[\u0000-\u001f]/.test(line)) return [];
     const harf = (line.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length;
     if (harf >= 3 && line.length >= 5 && line.length <= 160 && /\d/.test(line) && !/(tarih|tel|fax|faks|e-?posta|vergi|iban|sayfa|toplam|kdv|adres|www\.|@)/i.test(line)) {
       const ki = tk.findIndex(t => /[A-Za-z]/.test(t) && /\d/.test(t) && t.length >= 5 && !/^\d+x\d+|^\d+[.,]?\d*(ad|adet|ka|a|v|w|kw|mm|mt|m)\.?$|^no:|^tkf-|^\d{4}-\d/i.test(t));
-      if (ki < 0) return harf >= 4 ? [{u: null, ref: '', aciklama: line.replace(/[|;\t]/g, ' ').replace(/\s+/g, ' ').trim(), miktar: miktarBul(0, tk.length) || 1, kaynak: line}] : [];
+      // "1 3008485 Kablo kanalı … 5 Adet $1.81 $9.05" → kod 3008485, açıklama yalnız ürün adı
+      const temiz = line.replace(/[|;\t]/g, ' ').replace(/\s+/g, ' ').trim()
+        .replace(/\s+\d+(?:[.,]\d+)?\s*(adet|ad|metre|mt|m|set|takım|kg|rulo|top|kutu|pcs)\b.*$/i, '')
+        .replace(/(\s+[$€₺]?\s?\d[\d.,]*\s?[$€₺]?){1,2}$/, '');
+      const sk = temiz.match(/^\d{1,3}\s+(\d{6,9})\s+(.+)$/);
+      if (sk) return [{u: bul(sk[1], false), ref: sk[1], aciklama: sk[2], miktar: miktarBul(0, tk.length) || 1, kaynak: line}];
+      if (ki < 0) return harf >= 4 ? [{u: null, ref: '', aciklama: temiz.replace(/^\d{1,3}\s+/, ''), miktar: miktarBul(0, tk.length) || 1, kaynak: line}] : [];
       kul[ki] = true;
-      return [{u: null, ref: tk[ki].replace(/[,;:]$/, ''), aciklama: line.replace(/[|;\t]/g, ' ').replace(/\s+/g, ' ').trim(), miktar: miktarBul(ki + 1, tk.length) || miktarBul(0, ki) || 1, kaynak: line}];
+      return [{u: null, ref: tk[ki].replace(/[,;:]$/, ''), aciklama: temiz.replace(/^\d{1,3}\s+/, ''), miktar: miktarBul(ki + 1, tk.length) || miktarBul(0, ki) || 1, kaynak: line}];
     }
     return [];
   }
+
+  // ── 29 kaydırılmış yazı tipi metnini çöz (Türkçe harfler ayrı eşlenir)
+  const KAYIK_TR = {'Õ': 'ı', 'ú': 'ş', '÷': 'ğ', 'ø': 'İ', 'd': 'Ç', 'o': 'ç', 'ü': 'ü', 'Ü': 'Ü', 'ö': 'ö', 'Ö': 'Ö', '±': '-', '¶': "'"};
+  function kaydirCoz(str) {
+    let o = '';
+    for (const ch of str) {
+      const c = ch.charCodeAt(0);
+      if (KAYIK_TR[ch]) o += KAYIK_TR[ch];
+      else if (c >= 0x03 && c + 29 <= 0x7e) o += String.fromCharCode(c + 29);
+      else o += ch;
+    }
+    return o;
+  }
+  // Teklif/sipariş belgesinin ürün olmayan satırları: başlık, şartlar, notlar, sayfa altı
+  const URUN_DEGIL = /(teklif\s*no|belge\s*no|sipariş\s*no|rev\.\s*\d|\bnot\s*-?\s*\d|ödeme|odeme|opsiyon|teslim|paketleme|nakliye|geçerli|gecerli|tcmb|döviz|doviz|kur\b|proje\s*ad|sayın|sayin|saygı|saygi|talebinize|firmamız|yetkili|imza|kaşe|\bsayfa\b|\b\d+\s*\/\s*\d+\s*$|^\s*[A-Za-zÇĞİÖŞÜçğıöşü .-]{2,25}\s*:\s)/i;
 
   // ── Dosyadan metin satırları
   async function pdfSatirlar(file) {
@@ -77,6 +99,10 @@
     for (let p = 1; p <= Math.min(pdf.numPages, 30); p++) {
       const tc = await (await pdf.getPage(p)).getTextContent();
       const satir = new Map();
+      // Bazı PDF'lerde yazı tipi karakterleri 29 kaydırılmış saklar ("7DOHELQL]H" = "Talebinize"; boşluk \u0003).
+      // Kontrol karakteri içeren yazı tipi kaydırılmış sayılır, o yazı tipinin tüm parçaları çözülür.
+      const kayik = new Set(tc.items.filter(it => /[\u0001-\u001f]/.test(it.str)).map(it => it.fontName));
+      for (const it of tc.items) { if (kayik.has(it.fontName)) it.str = kaydirCoz(it.str); }
       for (const it of tc.items) { if (!it.str.trim()) continue; const y = Math.round(it.transform[5] / 3); if (!satir.has(y)) satir.set(y, []); satir.get(y).push([it.transform[4], it.str]); }
       [...satir.entries()].sort((a, b) => b[0] - a[0]).forEach(([, l]) => out.push(l.sort((a, b) => a[0] - b[0]).map(x => x[1]).join('  ')));
     }
