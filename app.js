@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.31.7';
+const APP_VERSION = '1.32.0';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -226,7 +226,7 @@ function ciz(cols) {
 function hepsiniCiz() { ciz(COLS); }
 
 // ═══ NAVİGASYON ═══
-const BASLIK = {dashboard: 'Genel Bakış', teklif: 'Teklif Oluştur', teklifler: 'Teklif Geçmişi', siparisler: 'Siparişler', depo: 'Depo / Sevkiyat', sayim: 'Stok Sayımı', satinalma: 'Satınalma', musteri: 'Cariler / Borç', stok: 'Stok / Ürünler', takvim: 'Takvim', finans: 'Finans Raporu', rapor: 'Satış Raporu', icerik: 'Online Satış İçerik', entegrasyon: 'Entegrasyonlar', ayarlar: 'Ayarlar'};
+const BASLIK = {dashboard: 'Genel Bakış', teklif: 'Teklif Oluştur', teklifler: 'Teklif Geçmişi', siparisler: 'Siparişler', depo: 'Depo / Sevkiyat', sayim: 'Stok Sayımı', satinalma: 'Satınalma', musteri: 'Finans / Cariler', stok: 'Stok / Ürünler', takvim: 'Takvim', finans: 'Finans Raporu', rapor: 'Satış Raporu', icerik: 'Online Satış İçerik', entegrasyon: 'Entegrasyonlar', ayarlar: 'Ayarlar'};
 let aktifSayfa = 'dashboard';
 // Yönetici tutarları: yıldızlı gelir, üstüne dokununca açılır; sayfa değişince / 30 sn sonra yeniden gizlenir
 const gizleTutar = () => $$('#p-dashboard .tile.owner-fin, #p-musteri .tiles.owner-fin .tile').forEach(t => t.classList.add('gizli'));
@@ -246,7 +246,6 @@ function git(p) {
   $$('.page').forEach(x => x.classList.toggle('active', x.id === 'p-' + p));
   $$('[data-go]').forEach(x => x.classList.toggle('active', x.dataset.go === p));
   $('#page-title').textContent = BASLIK[p];
-  const bm = $('#bn-menu'); if (bm) bm.classList.toggle('active', !['dashboard', 'teklifler', 'stok', 'teklif'].includes(p));
   if (p === 'finans') finansCiz();
   if (p === 'takvim') takvimCiz();
   if (p === 'satinalma' && typeof saCiz === 'function') { saYukle(); saCiz(); }
@@ -255,6 +254,7 @@ function git(p) {
   if (p === 'icerik' && typeof icYukle === 'function') { icYukle(); icCiz(); }
   lsSet('co_page', p);
   window.scrollTo({top: 0});
+  if (p === 'musteri') setTimeout(() => { const i = $('#m-ara'); if (i) i.focus({preventScroll: true}); }, 150);   // Cariler açılınca direkt firma / borç sorgula
 }
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) { git(g.dataset.go); return; }
@@ -274,7 +274,42 @@ function aksiyon(a) {
 window.addEventListener('scroll', () => { const t = $('#topbar'); if (t) t.classList.toggle('scrolled', scrollY > 4); }, {passive: true});
 
 // Genel Bakış'taki arama: yazılanla Stok sayfasını açar
-$('#hero-form').onsubmit = e => { e.preventDefault(); const q = $('#hero-ara').value.trim(); git('stok'); $('#s-ara').value = q; sMarka = ''; $('#s-durum').value = ''; stokCiz(); if (!q) $('#s-ara').focus(); $('#hero-ara').value = ''; };
+$('#hero-form').onsubmit = e => { e.preventDefault(); const q = $('#hero-ara').value.trim(); $('#hero-ara').value = ''; aramaAc(q); };
+$('#hero-ara').addEventListener('focus', () => { if (matchMedia('(max-width:760px)').matches) { $('#hero-ara').blur(); aramaAc(''); } });
+
+// ═══ HER YERDEN ARAMA: ürün, firma (borç), teklif, sipariş — üst çubuk / Ctrl+K ═══
+function genelAra(q) {
+  q = q.trim(); if (q.length < 2) return '<div class="empty">En az 2 harf yaz · ürün kodu, firma, teklif no, sipariş no, PO…</div>';
+  const k = firmaKatla(q), kn = refN(q), sayi = /^\d+$/.test(q);
+  const has = (...a) => a.some(x => x && (firmaKatla(x).includes(k) || (kn.length >= 3 && refN(x).includes(kn))));
+  const grp = (b, l, n) => l.length ? `<div class="ga-grp">${b}${n > l.length ? ` · ilk ${l.length} / ${n}` : ''}</div>` + l.join('') : '';
+  // firmalar (borç / alacak yalnız finans yetkisinde)
+  const fl = cariler().filter(m => has(m.firma, m.kod, m.vergiNo)).sort((a, b) => Math.abs(Number(b.alacak || 0)) - Math.abs(Number(a.alacak || 0)));
+  // teklifler
+  const tl_ = tekSirali().filter(t => (sayi && (String(t.no) === q || String(t.eskiNo || '') === q)) || has(t.musteri, t.konu, t.ilgili, t.eskiNo, t.dosyaNo) || (kn.length >= 4 && (t.kalemler || []).some(x => refN(x.ref).includes(kn))));
+  // siparişler
+  const sl = [...S.siparisler].sort((a, b) => (b.tarih || '').localeCompare(a.tarih || '')).filter(x => has(x.no, x.musteri, x.musteriSipNo, x.teklifNo) || (kn.length >= 4 && (x.kalemler || []).some(y => refN(y.ref).includes(kn))));
+  // ürünler
+  const ul = urunAra(q, 8);
+  const h = grp('Firmalar', fl.slice(0, 6).map(m => firmaSatir(m).replace('class="row"', 'class="row" data-x')), fl.length)
+    + grp('Teklifler', tl_.slice(0, 6).map(t => teklifSatir(t, true).replace('class="row', 'data-x class="row')), tl_.length)
+    + grp('Siparişler', sl.slice(0, 5).map(x => `<button class="row" data-sp="${esc(x.id)}" data-x>${avatar(x.musteri)}<div class="mid"><div class="t">${esc(x.musteri || '—')}</div><div class="s">${esc([x.no, x.musteriSipNo ? 'PO ' + x.musteriSipNo : '', trT(x.tarih), x.durum].filter(Boolean).join(' · '))}</div></div>${ikon('right')}</button>`), sl.length)
+    + grp('Ürünler', ul.map(u => `<button class="row" data-urun="${esc(u.id)}" data-x><div class="mid"><div class="t">${esc(u.ref)} <span style="color:var(--fg3);font-weight:500">· ${esc(u.marka || '')}</span></div><div class="s">${esc(u.aciklama || '')}</div></div><div class="end"><b class="num">${u.fiyat != null && u.fiyat !== '' ? esc(String(u.para || '') + ' ' + Number(u.fiyat).toLocaleString('tr-TR', {maximumFractionDigits: 2})) : 'Fiyat sorunuz'}</b></div></button>`), ul.length);
+  return h || `<div class="empty">"${esc(q)}" için sonuç yok</div>`;
+}
+function aramaAc(q0 = '') {
+  const s = sheet('Ara', `<div class="search"><svg class="i"><use href="#i-search"/></svg><input class="inp" id="ga-q" type="search" placeholder="Ürün, firma, teklif no, sipariş no, PO…" autocomplete="off" enterkeyhint="search"></div><div class="rows" id="ga-sonuc" style="margin-top:6px"></div>`);
+  const inp = s.el.querySelector('#ga-q'), out = s.el.querySelector('#ga-sonuc');
+  let z = null; const ciz = () => { out.innerHTML = genelAra(inp.value); };
+  inp.value = q0; inp.oninput = () => { clearTimeout(z); z = setTimeout(ciz, 120); };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const r = out.querySelector('.row'); if (r) r.click(); } };
+  ciz(); setTimeout(() => inp.focus(), 50);
+}
+$('#ara-btn').onclick = () => aramaAc('');
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); aramaAc(''); }
+  else if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) { e.preventDefault(); aramaAc(''); }
+});
 // Kurulu uygulamada "Telefona kur" kartı gereksiz
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) { const k = $('#kur-kart'); if (k) k.hidden = true; }
 
@@ -315,9 +350,9 @@ const v = (ov, id) => ov.querySelector('#' + id).value.trim();
 function menuAc() {
   const r = (go, ic, t, s, kilit) => `<button class="row" data-go="${go}" data-x><div class="ico" style="background:var(--brand-soft);color:var(--brand)">${ikon(ic)}</div><div class="mid"><div class="t">${t}${kilit ? KILIT : ''}</div><div class="s">${s}</div></div>${ikon('right')}</button>`;
   sheet('Menü', `<div class="menu-grp">Günlük</div><div class="rows menu-list">
-    ${r('siparisler', 'cart', 'Siparişler', 'Gelen siparişler ve takip')}
+    ${r('stok', 'box', 'Stok / Ürünler', 'Fiyat listesi, stok durumu')}
     ${IS_DEPO ? r('depo', 'box', 'Depo / Sevkiyat', 'Hazırla, onayla, fatura, sevk') : ''}
-    ${IS_FIN ? r('musteri', 'wallet', 'Cariler / Borç', 'Firmalar, alacak ve borç') : ''}
+    ${IS_FIN ? r('musteri', 'wallet', 'Finans / Cariler', 'Borç / alacak sorgula, finans raporu') : ''}
     ${r('takvim', 'cal', 'Takvim', 'Görevler ve hatırlatıcılar')}
     ${r('sayim', 'check', 'Stok Sayımı', 'Ekiple sayım, DİA dosyası')}
     ${r('icerik', 'send', 'Online Satış İçerik', 'Ürün metni, görsel, pazaryeri')}
@@ -325,7 +360,6 @@ function menuAc() {
   <div class="menu-grp">Yönetim</div><div class="rows menu-list">
     ${r('rapor', 'chart', 'Satış Raporu', 'Teklif, sipariş, dönüşüm, takip')}
     ${r('satinalma', 'bag', 'Satınalma', 'Tedarikçi fiyat talebi, borç, alım takibi')}
-    ${yetkili('finans') ? r('finans', 'chart', 'Finans Raporu', 'Alacak, tahsilat, dönüşüm', 1) : ''}
     ${IS_OWNER ? r('entegrasyon', 'plug', 'Entegrasyonlar', 'Mail şablonu', 1) : ''}
     ${r('ayarlar', 'gear', 'Ayarlar', 'Hesap, şifre, görünüm')}
   </div>`);
@@ -425,7 +459,35 @@ function dashboardCiz() {
   $('#d-teklifler').innerHTML = tl4.length ? tl4.map(t => teklifSatir(t, true)).join('') : '<div class="empty">Henüz teklif yok</div>';
   // vadeler
   if (IS_FIN) vadeUyariCiz($('#d-vadeler'), 4);
+  gunOzetiCiz();
 }
+// Günün özeti (sabah özetinin app'teki hali): yeni gelenler, termin, tahsilat / ödeme, cevap bekleyen teklifler
+function gunOzetiCiz() {
+  const el = $('#d-ozet'); if (!el) return;
+  const bz = bugun(), gun = new Date().getDay(), son = gunEkle(bz, gun === 1 ? -3 : -1) + 'T00:00';   // pazartesi: cumadan beri
+  const yeniSp = S.siparisler.filter(x => (x.at || '') >= son), yeniTk = S.teklifler.filter(x => (x.at || '') >= son);
+  const acikSp = typeof spAcik === 'function' ? S.siparisler.filter(spAcik) : [];
+  const termin = acikSp.filter(x => x.termin && x.termin <= gunEkle(bz, 3)), gecikti = termin.filter(x => x.termin < bz);
+  const bekl = S.teklifler.filter(t => ACIK.includes(t.durum || 'bekliyor') && t.tarih && t.tarih <= gunEkle(bz, -5) && !S.siparisler.some(x => x.teklifId === t.id));
+  const r = (go, ic, renk, t, s, deger) => `<button class="row oz-row" data-go="${go}"><div class="ico" style="background:${renk}-soft);color:${renk})">${ikon(ic)}</div><div class="mid"><div class="t">${t}${deger ? ' · ' + deger : ''}</div><div class="s">${s}</div></div>${ikon('right')}</button>`;
+  const gz = v => `<b class="num gz" data-v="${esc(v)}" title="Göster">₺•••</b>`;
+  const satir = [];
+  if (yeniSp.length || yeniTk.length) satir.push(r(yeniSp.length ? 'siparisler' : 'teklifler', 'mail', 'var(--brand', `${yeniSp.length ? yeniSp.length + ' yeni sipariş' : ''}${yeniSp.length && yeniTk.length ? ' · ' : ''}${yeniTk.length ? yeniTk.length + ' yeni teklif' : ''}`, gun === 1 ? 'Cumadan beri' : 'Dünden beri'));
+  if (termin.length) satir.push(r('siparisler', 'cart', gecikti.length ? 'var(--red' : 'var(--amber', `${termin.length} siparişin termini 3 gün içinde`, gecikti.length ? `${gecikti.length} tanesi gecikmiş` : 'Hazırlık / sevk planı'));
+  if (IS_FIN) {
+    const bm = cariler(), hafta = gunEkle(bz, 7);
+    const tah = bm.filter(m => Number(m.alacak) > 0 && Number(m.vgel) >= 1 && m.vgelT && m.vgelT >= bz && m.vgelT <= hafta);
+    const ode = bm.filter(m => Number(m.alacak) < 0 && Number(m.vgel) >= 1 && m.vgelT && m.vgelT >= bz && m.vgelT <= hafta);
+    const top = l => l.reduce((a, m) => a + Number(m.vgel || 0), 0);
+    if (tah.length) satir.push(r('musteri', 'wallet', 'var(--green', `${tah.length} firmadan tahsilat — 7 gün içinde`, tah.sort((a, b) => b.vgel - a.vgel).slice(0, 2).map(m => (m.firma || '').split(' ').slice(0, 2).join(' ')).join(', '), gz(kisa(top(tah)))));
+    if (ode.length) satir.push(r('musteri', 'wallet', 'var(--orange', `${ode.length} ödememiz — 7 gün içinde`, ode.sort((a, b) => b.vgel - a.vgel).slice(0, 2).map(m => (m.firma || '').split(' ').slice(0, 2).join(' ')).join(', '), gz(kisa(top(ode)))));
+  }
+  if (bekl.length) satir.push(r('teklifler', 'doc', 'var(--amber', `${bekl.length} teklif cevap bekliyor`, '5 günden eski, siparişe dönmemiş'));
+  $('#d-ozet-kart').hidden = !satir.length;
+  $('#d-ozet-t').textContent = new Date().toLocaleDateString('tr-TR', {day: 'numeric', month: 'long'});
+  el.innerHTML = satir.join('');
+}
+document.addEventListener('click', e => { const g = e.target.closest('b.gz'); if (!g) return; e.preventDefault(); e.stopPropagation(); g.textContent = g.textContent === '₺•••' ? g.dataset.v : '₺•••'; }, true);
 // Vade uyarıları: vadesi geçen alacak/borç + 14 gün içinde vadesi gelenler
 function vadeUyari() {
   const c = cariler(), s = 14;
@@ -838,6 +900,8 @@ function musteriCiz() {
   const o = alacakOzet();
   $('#m-alacak').textContent = kisa(o.toplam); $('#m-gecmis').textContent = kisa(o.gecmis); $('#m-tahsil').textContent = kisa(o.buAy); $('#m-borc').textContent = kisa(o.borc);
   $('#m-firma').textContent = S.musteri.length.toLocaleString('tr-TR');
+  { const t = (S.bakiye || []).map(b => (/(\d{2}\.\d{2}\.\d{4})/.exec(b.kaynak || '') || [])[1]).filter(Boolean).map(x => x.split('.').reverse().join('-')).sort().pop();
+    const el = $('#m-dia-tarih'); if (el) el.textContent = t ? `DİA verisi: ${trT(t)}${gunFark(t) < -6 ? ' · ⚠ güncel değil' : ''}` : 'DİA cari kartları, alacak ve borç takibi'; }
   [['alacak', 'm-ortal'], ['borc', 'm-ortbo']].forEach(([y, id]) => { const o = IS_FIN ? ortVadeToplam(y) : null; $('#' + id).textContent = o ? trT(o.tarih) : '—'; $('#' + id + '-h').textContent = o ? gunYazi(o.tarih) + ' · ' + kisa(o.tutar) : 'vade bilgisi yok'; });
   const chips = IS_FIN ? [['bakiyeli', 'Bakiyeli'], ['gecmis', 'Vadesi geçen'], ['ortAlacak', 'Ort. vade alacak'], ['ortVerecek', 'Ort. vade verecek'], ['alacak', 'Alacaklarımız'], ['borc', 'Borçlarımız'], ['musteri', 'Müşteriler'], ['tedarikci', 'Tedarikçiler'], ['hepsi', 'Tümü']] : [['hepsi', 'Tümü'], ['musteri', 'Müşteriler'], ['tedarikci', 'Tedarikçiler']];
   if (!chips.some(c => c[0] === mFiltre)) mFiltre = chips[0][0];
@@ -1055,6 +1119,7 @@ async function cariDisa(tur) {
   } catch (e) { toast('⚠️ ' + (e.message || 'Dosya oluşturulamadı'), 4000); }
 }
 $('#m-pdf').onclick = () => cariDisa('pdf');
+$('#m-disa').onclick = () => { const s = sheet('Cari listesini dışa aktar', '<p class="note">Ekrandaki filtreye göre liste hazırlanır.</p>', [{label: 'PDF', onClick: () => { cariDisa('pdf'); }}, {label: 'Excel', cls: 'btn-g', onClick: () => { cariDisa('excel'); }}]); };
 $('#m-xlsx').onclick = () => cariDisa('excel');
 
 // ═══════════════════════════════════════════
@@ -1196,6 +1261,7 @@ function rolUygula() {
   IS_DEPO = true;
   $$('.depo-only').forEach(e => e.hidden = !IS_DEPO);
   $$('.fin-only').forEach(e => e.hidden = !IS_FIN);
+  { const b4 = $('#bn-4'); if (b4) { b4.dataset.go = IS_FIN ? 'musteri' : 'stok'; b4.innerHTML = IS_FIN ? `${ikon('wallet')}<span>Cariler</span>` : `${ikon('box')}<span>Stok</span>`; } }
   $$('.owner-fin').forEach(e => e.hidden = !yetkili('finans'));
   $$('.finy-only').forEach(e => e.hidden = !yetkili('finans'));   // alacak / vadesi geçen / tahsilat toplamları: sadece yönetici
   gizleTutar();
@@ -1268,7 +1334,7 @@ async function yedekAl() {
 }
 function yedekBilgi() { const el = $('#yedek-bilgi'), y = lsGet('son_yedek', ''); if (el && y) el.innerHTML = `Son yedek: <b style="color:var(--fg)">${trT(y)}</b> (bu cihazda). Tüm kayıtlar tek Excel dosyasına indirilir; haftada bir almanı hatırlatırım.`; }
 { const b = $('#yedek-al'); if (b) b.onclick = yedekAl; }
-function yedekHatirlat() { if (!IS_OWNER) return; yedekBilgi(); const y = lsGet('son_yedek', ''); if (!y || gunFark(y) <= -7) setTimeout(() => toast('📦 Haftalık yedek zamanı — Ayarlar → Yedek al', 6000), 6000); }
+function yedekHatirlat() { if (!IS_OWNER) return; yedekBilgi(); }   // haftalık yedek sunucuda otomatik alınıyor (pazar 03:23); uyarı gerekmez
 // Yönetici: sunucu fonksiyonu üzerinden hesap işlemleri (şifreler sadece yöneticide kalır)
 async function kullaniciIslem(govde) {
   const {data, error} = await sb.functions.invoke('kullanici-yonet', {body: govde});
