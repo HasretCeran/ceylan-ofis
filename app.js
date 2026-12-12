@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.32.0';
+const APP_VERSION = '1.32.1';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -368,7 +368,7 @@ function menuAc() {
 // ═══════════════════════════════════════════
 // GENEL BAKIŞ
 // ═══════════════════════════════════════════
-const DURUM = {bekliyor: ['Bekliyor', 'p-amber'], gonderildi: ['Gönderildi', 'p-blue'], fiyat: ['Fiyat bekleniyor', 'p-orange'], onaylandi: ['Onaylandı', 'p-green'], reddedildi: ['Reddedildi', 'p-red'], tamamlandi: ['Tamamlandı', 'p-green']};
+const DURUM = {bekliyor: ['Bekliyor', 'p-amber'], gonderildi: ['Gönderildi', 'p-blue'], fiyat: ['Fiyat bekleniyor', 'p-orange'], onaylandi: ['Onaylandı', 'p-green'], reddedildi: ['Reddedildi', 'p-red'], tamamlandi: ['Tamamlandı', 'p-green'], pasif: ['Pasif', 'p-gray']};   // pasif: 2 haftadan eski, sonuçlanmamış (listede kalabalık yapmasın)
 const ACIK = ['bekliyor', 'gonderildi', 'fiyat'];
 const tekSirali = () => [...S.teklifler].sort((a, b) => (b.tarih || '').localeCompare(a.tarih || '') || (b.at || '').localeCompare(a.at || ''));
 // Vadesi geçen tutar: DİA vade raporundan (vgec) ya da elle girilen vade tarihinden
@@ -748,7 +748,8 @@ function tekliflerCiz() {
   const q = $('#tk-ara').value.toLowerCase();
   const chips = [['', 'Tümü'], ['acik', 'Açık'], ...Object.entries(DURUM).map(([k, [l]]) => [k, l])];
   $('#tk-chips').innerHTML = benimChip() + chips.map(([k, l]) => `<button class="chip${tkFiltre === k ? ' on' : ''}" data-tkf="${k}">${l}</button>`).join('');
-  const l = tekSirali().filter(benimMi).filter(t => (!tkFiltre || (tkFiltre === 'acik' ? ACIK.includes(t.durum || 'bekliyor') : t.durum === tkFiltre)) && (!q || [t.musteri, t.konu, t.no].join(' ').toLowerCase().includes(q)));
+  // "Tümü" pasifleri göstermez (aramada bulunurlar); "Pasif" sekmesinde görünürler
+  const l = tekSirali().filter(benimMi).filter(t => (!tkFiltre ? (t.durum !== 'pasif' || q) : tkFiltre === 'acik' ? ACIK.includes(t.durum || 'bekliyor') : t.durum === tkFiltre) && (!q || [t.musteri, t.konu, t.no, t.eskiNo].join(' ').toLowerCase().includes(q)));
   $('#tk-list').innerHTML = l.length ? l.map(t => teklifSatir(t)).join('') : '<div class="empty">Teklif bulunamadı</div>';
 }
 $('#tk-ara').oninput = tekliflerCiz;
