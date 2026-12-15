@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.32.1';
+const APP_VERSION = '1.33.0';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -166,6 +166,7 @@ const BE = DEMO ? {
       const ana = COLS.filter(c => c !== 'stok');
       const sonuc = await Promise.all(ana.map(c => this._hepsi(c)));
       sonuc.forEach((rows, i) => { S[ana[i]] = rows.map(rowToObj); degisti(ana[i]); });
+      await profilYukle(); if (IS_OWNER) ekipCiz();
       const ch = sb.getChannels()[0];
       if (!ch || ch.state !== 'joined') { if (ch) await sb.removeChannel(ch); this.dinle(); }
     } catch (e) { console.warn('tazele', e); }
@@ -192,9 +193,17 @@ async function ayarYukle() {
   if (!error && data) data.forEach(r => { if (A[r.id]) A[r.id] = {...A[r.id], ...(r.veri || {})}; });
 }
 async function profilYukle() {
-  const {data, error} = await sb.from('profiles').select('id,ad,rol,finans,depo,aktif,kullanici');
-  if (!error && data) { P = {}; data.forEach(p => { P[p.id] = {ad: p.ad, rol: p.rol, finans: !!p.finans, depo: !!p.depo, aktif: p.aktif !== false, kullanici: p.kullanici || '', yetki: Array.isArray(p.yetki) ? p.yetki : []}; }); }
+  const {data, error} = await sb.from('profiles').select('*');
+  if (!error && data) { P = {}; data.forEach(p => { P[p.id] = {ad: p.ad, rol: p.rol, finans: !!p.finans, depo: !!p.depo, aktif: p.aktif !== false, kullanici: p.kullanici || '', yetki: Array.isArray(p.yetki) ? p.yetki : [], sonGorulme: p.son_gorulme || '', sonCihaz: p.son_cihaz || ''}; }); }
 }
+// Kim, ne zaman uygulamaya girdi: açılışta ve uygulama öne geldiğinde kaydedilir (en fazla 5 dakikada bir)
+let buradaZaman = 0;
+function cihazAdi() { const u = navigator.userAgent; return /iPhone|iPad/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'Tarayıcı'; }
+async function benBuradayim() {
+  if (DEMO || !sb || Date.now() - buradaZaman < 300000) return; buradaZaman = Date.now();
+  try { await sb.rpc('ben_buradayim', {cihaz: cihazAdi() + (matchMedia('(display-mode: standalone)').matches ? ' · uygulama' : '')}); } catch (e) { console.warn('ben_buradayim', e); }
+}
+const onceT = t => { if (!t) return 'hiç girmedi'; const dk = Math.round((Date.now() - new Date(t)) / 60000); if (dk < 2) return 'şimdi'; if (dk < 60) return dk + ' dk önce'; const sa = Math.round(dk / 60); if (sa < 24) return sa + ' saat önce'; const g = Math.round(sa / 24); return g < 7 ? g + ' gün önce' : new Date(t).toLocaleDateString('tr-TR', {day: '2-digit', month: '2-digit', year: 'numeric'}); };
 function hata(e) {
   const m = (e && (e.message || e.code)) || '';
   if (/row-level security|permission|42501/i.test(m)) toast('⛔ Bu işlem için yetkin yok', 3500);
@@ -1312,8 +1321,23 @@ function ekipCiz() {
   if (DEMO) { box.innerHTML = '<div class="empty">Demo modunda ekip yok</div>'; return; }
   box.innerHTML = Object.entries(P).sort((a, b) => (a[1].ad || '').localeCompare(b[1].ad || '', 'tr')).map(([id, p]) => {
     const alt = [p.kullanici ? '@' + p.kullanici : '', p.rol === 'sahip' ? 'Yönetici' : ['Çalışan', p.finans && 'bakiye', ...(p.yetki || []).map(y => ({teklif_sil: 'teklif silme', satinalma: 'satınalma', finans: 'finans'})[y])].filter(Boolean).join(' · ')].filter(Boolean).join(' · ');
-    return `<button class="row" data-uye="${esc(id)}"><div class="avatar" style="${p.aktif === false ? 'background:var(--fg3)' : ''}">${esc(bas(p.ad))}</div><div class="mid"><div class="t">${esc(p.ad) || '—'}${id === ME ? ' (sen)' : ''}</div><div class="s">${esc(alt)}</div></div>${p.aktif === false ? '<span class="pill p-red">Erişim durduruldu</span>' : ikon('right')}</button>`;
-  }).join('');
+    const son = p.sonGorulme ? 'Son giriş ' + onceT(p.sonGorulme) + (p.sonCihaz ? ' · ' + p.sonCihaz : '') : 'Henüz giriş kaydı yok';
+    const yeni = p.sonGorulme && Date.now() - new Date(p.sonGorulme) < 900000;
+    return `<button class="row" data-uye="${esc(id)}"><div class="avatar" style="${p.aktif === false ? 'background:var(--fg3)' : ''}">${esc(bas(p.ad))}</div><div class="mid"><div class="t">${esc(p.ad) || '—'}${id === ME ? ' (sen)' : ''}</div><div class="s">${esc(alt)}</div><div class="s" style="font-size:11.5px;color:${yeni ? 'var(--green)' : 'var(--fg3)'}">${yeni ? '● ' : ''}${esc(son)}</div></div>${p.aktif === false ? '<span class="pill p-red">Erişim durduruldu</span>' : ikon('right')}</button>`;
+  }).join('') + '<button class="btn btn-s btn-sm" id="giris-gecmis" style="margin:10px 12px 4px">Giriş geçmişi (son 30 gün)</button>';
+  const gg = $('#giris-gecmis'); if (gg) gg.onclick = e => { e.stopPropagation(); girisGecmisi(); };
+}
+async function girisGecmisi() {
+  const sh = sheet('Giriş geçmişi', '<div class="empty" id="gg-box">Yükleniyor…</div>', [{label: 'Kapat', cls: 'btn-p', onClick: () => {}}]);
+  const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const {data, error} = await sb.from('giris_log').select('by,at,cihaz').gte('at', since).order('at', {ascending: false}).limit(400);
+  const box = sh.el.querySelector('#gg-box'); if (!box) return;
+  if (error) { box.textContent = 'Okunamadı: ' + error.message; return; }
+  if (!data.length) { box.textContent = 'Kayıt yok'; return; }
+  let gun = '';
+  box.className = 'rows'; box.innerHTML = data.map(r => { const d = new Date(r.at), g = d.toLocaleDateString('tr-TR', {weekday: 'long', day: '2-digit', month: 'long'});
+    const bas = g !== gun ? `<div class="vu-h" style="padding-left:0;margin-top:8px">${esc(g)}</div>` : ''; gun = g;
+    return bas + `<div class="row" style="padding:6px 2px"><div class="mid"><div class="t" style="font-size:13.5px">${esc(adi(r.by))}</div><div class="s">${esc(r.cihaz || '')}</div></div><div class="end s">${d.toLocaleTimeString('tr-TR', {hour: '2-digit', minute: '2-digit'})}</div></div>`; }).join('');
 }
 // ── Haftalık yedek: tüm tablolar tek Excel (her tablo bir sayfa, veri alanları sütun)
 const YEDEK_TAB = ['teklifler', 'siparisler', 'musteri', 'bakiye', 'hareket', 'stok', 'gorevler', 'sayimlar', 'sayim_kalem', 'tedarikciler', 'sa_talepler', 'sa_teklifler', 'sa_siparisler', 'urun_icerik'];
@@ -1461,7 +1485,7 @@ async function uygulamayiAc() {
   $('#login').hidden = true;
   try {
     if (!DEMO) { const {data} = await sb.auth.getUser(); ME = data.user && data.user.id; }
-    await BE.yukle(); noTazele();
+    await BE.yukle(); noTazele(); benBuradayim();
   } catch (e) {
     $('#splash').hidden = true; $('#app').hidden = false; setSync('err', 'Bağlantı yok'); hata(e);
   }
@@ -1473,7 +1497,7 @@ async function uygulamayiAc() {
   yedekHatirlat();
   if (BE.tazele) {
     let gizli = 0;
-    document.addEventListener('visibilitychange', () => { if (document.hidden) gizli = Date.now(); else if (gizli && Date.now() - gizli > 20000) BE.tazele(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) gizli = Date.now(); else { benBuradayim(); if (gizli && Date.now() - gizli > 20000) BE.tazele(); } });
     window.addEventListener('online', () => BE.tazele());
   }
   setTimeout(() => surumKontrol(true), 1500);
