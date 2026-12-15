@@ -153,12 +153,12 @@ function syDuzeltForm(id) {
 
 // Ürün listesi (35 bin ürün) arkadan yüklenir; bitmeden arama eksik sonuç verir → kullanıcıya göster
 const syYukleniyor = () => !STOK_DURUM.bitti ? `<div class="smod-ipucu" style="color:var(--orange)">⏳ Ürün listesi yükleniyor… ${S.stok.length.toLocaleString('tr-TR')}${STOK_DURUM.toplam ? ' / ' + STOK_DURUM.toplam.toLocaleString('tr-TR') : ''} ürün hazır. Aradığın ürün çıkmazsa birkaç saniye bekle.</div>` : '';
-window.addEventListener('stok-ilerleme', () => {   // liste geldikçe açık aramayı yenile
+window.addEventListener('stok-ilerleme', gec(() => {   // liste geldikçe açık aramayı yenile (sık değil: yazmayı bölmesin)
   try {
     const q1 = $('#sy-kod'); if (q1 && q1.value.trim().length >= 2 && document.activeElement === q1) syOneri();
     const q2 = sm && sm.el && sm.el.querySelector('#smo-q'); if (q2) q2.dispatchEvent(new Event('input'));
   } catch (e) {}
-});
+}, 700));
 
 // ── Giriş: ürün seç, miktar yaz, Enter
 let syUrun = null;
@@ -263,7 +263,7 @@ function syBanner() {
 }
 $('#sy-list').onclick = e => { const r = e.target.closest('[data-sy]'); if (r) { sayimAktif = r.dataset.sy; syFiltre = ''; $('#sy-ara').value = ''; sayimCiz(); window.scrollTo({top: 0}); } };
 $('#sy-geri').onclick = () => { sayimAktif = null; sayimCiz(); };
-$('#sy-kod').oninput = syOneri;
+$('#sy-kod').oninput = gec(syOneri);
 $('#sy-kod').onkeydown = e => {
   const l = $$('#sy-oneri [data-syu]'), acik = !$('#sy-oneri').hidden && l.length;
   if (acik && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); syIsaret = (syIsaret + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length; syIsaretCiz(); return; }
@@ -347,12 +347,13 @@ function smAra(q = '') {
     const t = inp.value.trim(), box = b.querySelector('#smo-sonuc');
     if (t.length < 2) { box.innerHTML = syYukleniyor() + '<div class="smod-ipucu">Ürün kodunun bir kısmını ya da adını yaz; yazdıkça ürünler çıkar.<br>Listede olmayan ürün için <b>+ Listede yok</b>.</div>'; return; }
     const l = urunAra(t, 25), yok = `<button class="smod-u smod-hrc" id="smo-yok3" style="border-style:dashed"><b>➕ Listede yok</b><small>"${esc(t)}" kodu / adıyla liste dışı ürün olarak say</small></button>`;
-    box.innerHTML = syYukleniyor() + l.map(u => { const g = syGrupla(sm.id).find(x => syKey(x.ref) === syKey(u.ref));
+    const gr = syGrupla(sm.id);
+    box.innerHTML = syYukleniyor() + l.map(u => { const g = gr.find(x => syKey(x.ref) === syKey(u.ref));
       return `<button class="smod-u" data-u="${esc(u.id)}"><b>${esc(u.ref)}</b><span>${esc(u.marka || '')}</span><small>${esc(u.aciklama || '')}</small>${g ? `<em>✓ sayıldı: ${fmtM(g.toplam)} ${esc(g.birim)}</em>` : ''}</button>`; }).join('')
       + (l.length ? '' : `<div class="smod-ipucu">"${esc(t)}" stok listesinde bulunamadı.</div>`) + yok;
     const y3 = box.querySelector('#smo-yok3'); if (y3) y3.onclick = () => smMiktar(null, inp.value.trim());
   };
-  inp.oninput = ciz;
+  inp.oninput = gec(ciz);
   inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const f = b.querySelector('[data-u]'); if (f) smMiktar(S.stok.find(u => u.id === f.dataset.u)); } };
   b.querySelector('#smo-sonuc').onclick = e => { const x = e.target.closest('[data-u]'); if (x) smMiktar(S.stok.find(u => u.id === x.dataset.u)); };
   b.querySelector('#smo-yok').onclick = () => smMiktar(null, inp.value.trim());
