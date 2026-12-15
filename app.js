@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.33.1';
+const APP_VERSION = '1.33.2';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -14,11 +14,32 @@ const fmtF = n => Number(n || 0).toLocaleString('tr-TR', {minimumFractionDigits:
 // Ürün arama: Türkçe küçük harf, kelimelerin hepsi geçmeli; kod boşluk/tire olmadan da bulunur
 const nrmTR = s => String(s || '').toLocaleLowerCase('tr-TR');
 const refN = s => String(s || '').toUpperCase().replace(/[\s\-./_]/g, '');
+// Her ürüne bir kez arama indeksi çıkarılır (_ix: küçük harfli metin, _rn: boşluksuz kod); ürün nesneleri yeniden kullanıldığı için indeks korunur
+// Yazarken her tuşta ağır işi hemen çalıştırma: son tuştan kısa süre sonra bir kez çalışır
+const gec = (f, ms = 90) => { let t; return (...x) => { clearTimeout(t); t = setTimeout(() => f(...x), ms); }; };
+function urunIx(u) { if (!u._ix) { u._ix = nrmTR([u.ref, refN(u.ref), u.marka, u.aciklama].join(' ')); u._rn = refN(u.ref).toLowerCase(); } return u; }
+let ixBekle = null;
+function urunIndeksIsit() {   // liste geldikçe indeksi arka planda, küçük parçalarla hazırla (yazarken donma olmasın)
+  if (ixBekle) return;
+  const adim = () => { ixBekle = null; let n = 0; for (let i = ixSira; i < S.stok.length && n < 1500; i++, ixSira = i + 1) { if (!S.stok[i]._ix) { urunIx(S.stok[i]); n++; } } if (ixSira < S.stok.length) ixBekle = setTimeout(adim, 16); };
+  ixBekle = setTimeout(adim, 16);
+}
+let ixSira = 0;
 function urunAra(q, lim) {
-  const tk = nrmTR(q).split(/\s+/).filter(Boolean), qn = refN(q).toLowerCase();
-  const l = !tk.length ? S.stok.slice() : S.stok.filter(u => { if (!u._ix) u._ix = nrmTR([u.ref, refN(u.ref), u.marka, u.aciklama].join(' ')); return tk.every(t => u._ix.includes(t)) || (qn.length >= 3 && refN(u.ref).toLowerCase().startsWith(qn)); });
-  if (qn) l.sort((a, b) => (refN(b.ref).toLowerCase() === qn) - (refN(a.ref).toLowerCase() === qn) || (refN(b.ref).toLowerCase().startsWith(qn)) - (refN(a.ref).toLowerCase().startsWith(qn)));
-  return lim ? l.slice(0, lim) : l;
+  const tk = nrmTR(q).split(/\s+/).filter(Boolean), qn = refN(q).toLowerCase(), S_ = S.stok;
+  const uyar = u => tk.every(t => u._ix.includes(t)) || (qn.length >= 3 && u._rn.startsWith(qn));
+  if (!tk.length) return lim ? S_.slice(0, lim) : S_.slice();
+  if (!lim) { const l = S_.filter(u => uyar(urunIx(u))); if (qn) l.sort((x, y) => (y._rn === qn) - (x._rn === qn) || (y._rn.startsWith(qn)) - (x._rn.startsWith(qn))); return l; }
+  // sınırlı sonuç: tüm eşleşmeleri sıralamak yerine en iyi `lim` tanesini tut (3: kod birebir, 2: kod başlangıcı, 1: diğer)
+  const en = []; let esik = 0;
+  for (let i = 0; i < S_.length; i++) {
+    const u = urunIx(S_[i]); if (en.length >= lim && esik >= 3) break;
+    if (!uyar(u)) continue;
+    const p = qn && u._rn === qn ? 3 : qn && u._rn.startsWith(qn) ? 2 : 1;
+    if (en.length < lim) { en.push({u, p}); if (en.length === lim) { esik = Math.min(...en.map(x => x.p)); } }
+    else if (p > esik) { let k = 0; for (let j = 1; j < en.length; j++) if (en[j].p < en[k].p) k = j; en[k] = {u, p}; esik = Math.min(...en.map(x => x.p)); }
+  }
+  return en.sort((x, y) => y.p - x.p).map(x => x.u);
 }
 // Kod içinde geçen ürün: müşteri "SM 5SL6325-7" yazsa da bizim 5SL6325-7 kodumuz bulunur (en uzun eşleşen kod; en az 6 karakter, rakam içermeli)
 let kiIdx = null, kiN = -1;
@@ -133,9 +154,11 @@ const BE = DEMO ? {
     const ana = COLS.filter(c => c !== 'stok');
     const sonuc = await Promise.all(ana.map(c => hepsi(c)));   // map(hepsi) ikinci parametre olarak indeks geçirirdi
     sonuc.forEach((rows, i) => { S[ana[i]] = rows.map(rowToObj); });
-    STOK_DURUM.bitti = false;
-    hepsi('stok', (rows, toplam) => { S.stok = rows.map(rowToObj); STOK_DURUM.toplam = toplam; window.dispatchEvent(new Event('stok-ilerleme')); })
-      .then(rows => { S.stok = rows.map(rowToObj); STOK_DURUM.bitti = true; STOK_DURUM.toplam = S.stok.length; degisti('stok'); window.dispatchEvent(new Event('stok-ilerleme')); })
+    STOK_DURUM.bitti = false; S.stok = []; ixSira = 0;
+    let stokN = 0;   // gelen parçalar tek tek eklenir: nesneler yeniden oluşmaz, arama indeksi ve düzen korunur
+    const stokEkle = rows => { for (; stokN < rows.length; stokN++) S.stok.push(rowToObj(rows[stokN])); };
+    hepsi('stok', (rows, toplam) => { stokEkle(rows); STOK_DURUM.toplam = toplam; urunIndeksIsit(); window.dispatchEvent(new Event('stok-ilerleme')); })
+      .then(rows => { stokEkle(rows); STOK_DURUM.bitti = true; STOK_DURUM.toplam = S.stok.length; urunIndeksIsit(); degisti('stok'); window.dispatchEvent(new Event('stok-ilerleme')); })
       .catch(e => { console.warn('stok', e); STOK_DURUM.bitti = true; window.dispatchEvent(new Event('stok-ilerleme')); });
     await profilYukle();
     await ayarYukle();
@@ -612,7 +635,7 @@ $('#k-stok').onclick = () => {
       b.onclick = () => { kalemler.push({ref: u.ref || '', aciklama: u.aciklama || '', marka: u.marka || '', miktar: 1, birim: 'Adet', fiyat: u.fiyat || '', para: u.para || '€', iskonto: 0}); kalemlerCiz(); toast('✅ ' + (u.ref || 'Ürün') + ' eklendi'); };
       box.appendChild(b); });
   };
-  sh.el.querySelector('#pk-ara').oninput = ciz; ciz();
+  sh.el.querySelector('#pk-ara').oninput = gec(ciz); ciz();
   oklaSec(sh.el.querySelector('#pk-ara'), sh.el.querySelector('#pk-list'));
   setTimeout(() => sh.el.querySelector('#pk-ara').focus(), 50);
 };
@@ -1154,7 +1177,7 @@ function stokCiz() {
   $('#s-list').innerHTML = l.length ? l.slice(0, 300).map(u => { const [pl, pc] = pill[stokDurum(u)];
     return `<button class="row" data-urun="${esc(u.id)}"><div class="mid"><div class="t">${esc(u.ref)}</div><div class="s">${esc(u.marka)}${u.aciklama ? ' · ' + esc(u.aciklama) : ''}</div></div><div class="end"><b>${u.fiyat ? esc(u.para || '€') + ' ' + fmtF(u.fiyat) + (u.birim && u.birim !== 'Adet' ? '<span class="bir"> / ' + esc(u.birim) + '</span>' : '') : '<span style="color:var(--fg3)">fiyat sorunuz</span>'}</b><span class="pill ${pc}" style="margin-top:4px">${pl}${(() => { const e = stokEtkin(u); return e ? ' · ' + e.adet : ''; })()}</span></div></button>`; }).join('') : `<div class="empty">${S.stok.length ? 'Sonuç yok' : 'Henüz ürün yok. Fiyat listelerini Claude\'a gönder, toplu ekleyelim.'}</div>`;
 }
-$('#s-ara').oninput = stokCiz; $('#s-durum').onchange = stokCiz;
+$('#s-ara').oninput = gec(stokCiz, 140); $('#s-durum').onchange = stokCiz;
 $('#s-marka').onchange = e => { sMarka = e.target.value; stokCiz(); };
 function urunForm(id) {
   const u = id ? S.stok.find(x => x.id === id) : {}; if (id && !u) return;
