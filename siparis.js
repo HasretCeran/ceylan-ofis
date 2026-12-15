@@ -4,7 +4,7 @@ const SDURUM = {
   alindi: ['Sipariş alındı', 'p-blue'], tedarik: ['Tedarikte', 'p-amber'], hazir: ['Hazır', 'p-orange'],
   kismi: ['Kısmi sevk', 'p-orange'], sevk: ['Sevk edildi', 'p-blue'], teslim: ['Teslim edildi', 'p-green'], fatura: ['Faturalandı', 'p-green'], iptal: ['İptal', 'p-red'],
 };
-const SADIM = ['alindi', 'tedarik', 'hazir', 'sevk', 'teslim', 'fatura'];
+const SADIM = ['alindi', 'tedarik', 'kismi', 'sevk', 'teslim'];   // sade akış; 'hazir' ve 'fatura' eski kayıtlarda görünür
 const SACIK = ['alindi', 'tedarik', 'hazir', 'kismi', 'sevk'];
 let spFiltre = 'acik';
 
@@ -407,8 +407,8 @@ function siparisDetay(id) {
   sh.el.querySelectorAll('[data-sk]').forEach(cb => cb.onchange = () => {
     const c = guncel(), kk = (c.kalemler || []).map((x, i) => i === +cb.dataset.sk ? {...x, geldi: cb.checked} : x);
     const hepsi = kk.length && kk.every(x => x.geldi);
-    kaydet('siparisler', {...c, kalemler: kk, ...(hepsi && ['alindi', 'tedarik'].includes(c.durum) ? {durum: 'hazir', gecmis: [...(c.gecmis || []), {t: new Date().toISOString(), d: 'hazir', k: ME}]} : {})});
-    if (hepsi) toast('✅ Tüm kalemler hazır — durum "Hazır" yapıldı');
+    kaydet('siparisler', {...c, kalemler: kk});
+    if (hepsi) toast('✅ Tüm kalemler hazır — Depo / sevkiyat\'tan sevk edebilirsin');
   });
   sh.el.querySelectorAll('[data-sdos]').forEach(b => b.onclick = () => spDosyaAc((guncel().dosyalar || [])[+b.dataset.sdos]));
   sh.el.querySelector('#sd-dosya').onchange = async e => {
