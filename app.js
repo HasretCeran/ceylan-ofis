@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.33.0';
+const APP_VERSION = '1.33.1';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -1048,6 +1048,11 @@ async function vadeYenidenHesapla(m, gun, sessiz) {
   const al = Number(b.alacak) || 0, bak = Math.abs(al); if (bak < 1) return false;
   const {data} = await sb.from('ekstre').select('veri').eq('id', m.kod).maybeSingle();
   const sat = data && data.veri && data.veri.s; if (!sat || !sat.length) { if (!sessiz) toast('Ekstre yok — ortalama vade DİA verisiyle kaldı'); return false; }
+  // Ekstre, DİA bakiye raporundan eskiyse hesaplama yapılmaz: aradaki tahsilat ve yeni faturalar ekstrede olmadığı için
+  // eski faturalar ödenmemiş sanılır ve yanlış "vadesi geçti" çıkar. Bu durumda DİA'nın kendi vade bilgisi geçerli kalır.
+  const tr2iso = t => { const x = /(\d\d)\.(\d\d)\.(\d{4})/.exec(t || ''); return x ? `${x[3]}-${x[2]}-${x[1]}` : ''; };
+  const diaT = tr2iso(b.kaynak), ekBit = String(data.veri.bit || '');
+  if (diaT && ekBit && ekBit < diaT) { if (!sessiz) toast(`Ekstre ${trT(ekBit)} tarihli, bakiye ${trT(diaT)} — ekstre güncellenince vade bu günle hesaplanır`); return false; }
   const bz = bugun(); let kalan = bak, gec = 0, gecG = 0, gel = 0, gelG = 0;
   for (let i = sat.length - 1; i >= 0 && kalan > 0.005; i--) {
     const [t, , , tur, vade, bo, alc] = sat[i], n = al > 0 ? Number(bo) || 0 : Number(alc) || 0; if (!(n > 0)) continue;
