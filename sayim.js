@@ -105,17 +105,22 @@ function sayimCiz() {
 }
 let syGor = '';
 // Kayıtlı stok: sayım kapanınca ürün kartındaki stok sayılanla değişir, o yüzden önceki değer saklanır
-function syUrunu(x) { const k = x.girisler.find(z => z.stokId); return (k && S.stok.find(u => u.id === k.stokId)) || urunBul(x.ref); }
+function syUrunu(x) { const k = x.girisler.find(z => z.stokId); return (k && urunId(k.stokId)) || urunBul(x.ref); }
 function syKayitli(s, x) {
   const u = syUrunu(x); if (!u) return '';
   const v = u.sayimId === s.id && 'oncekiStok' in u ? u.oncekiStok : u.stok;
   return v === '' || v == null || isNaN(Number(v)) ? '' : Number(v);
 }
-function sySayilmayan(s, g) {
-  const say = new Set(); g.forEach(x => { x.girisler.forEach(k => k.stokId && say.add(k.stokId)); if (x.ref) say.add('r:' + refN(x.ref)); });
-  return S.stok.filter(u => Number(u.stok) > 0 && !(u.sayimId === s.id) && !say.has(u.id) && !say.has('r:' + refN(u.ref))).sort((a, b) => (a.marka || '').localeCompare(b.marka || '', 'tr') || (a.ref || '').localeCompare(b.ref || ''));
+let ssAnahtar = '', ssSonuc = [];
+function sySayilmayan(s, g) {   // sayılmayanlar: sayım/ürün listesi değişmedikçe yeniden hesaplanmaz (filtre yazarken her tuşta 60 bin ürün taranmasın)
+  const anahtar = [s.id, S.sayim_kalem.length, kalemSurum, S.stok.length, stokSurum].join('|');
+  if (anahtar === ssAnahtar) return ssSonuc;
+  const say = new Set(); g.forEach(x => { x.girisler.forEach(k => k.stokId && say.add(k.stokId)); if (x.ref) say.add('r:' + refN(x.ref).toLowerCase()); });
+  ssSonuc = S.stok.filter(u => Number(u.stok) > 0 && !(u.sayimId === s.id) && !say.has(u.id) && !say.has('r:' + urunIx(u)._rn)).sort((a, b) => trKol.compare(a.marka || '', b.marka || '') || trKol.compare(a.ref || '', b.ref || ''));
+  ssAnahtar = anahtar; return ssSonuc;
 }
-const fmtM = n => Number(n || 0).toLocaleString('tr-TR', {maximumFractionDigits: 3});
+const fmtMNF = new Intl.NumberFormat('tr-TR', {maximumFractionDigits: 3});   // her çağrıda yeni biçimleyici kurmak yavaştı
+const fmtM = n => fmtMNF.format(Number(n || 0));
 
 // ── Girişi sonradan düzelt: miktar, birim, raf ve ürün (kod / açıklama) değiştirilebilir; eski miktar kayıtta saklanır
 async function syGuncelle(k) {
@@ -174,7 +179,7 @@ let syIsaret = 0;
 function syIsaretCiz() { $$('#sy-oneri [data-syu]').forEach((b, i) => b.classList.toggle('on', i === syIsaret)); const o = $$('#sy-oneri [data-syu]')[syIsaret]; if (o) o.scrollIntoView({block: 'nearest'}); }
 function sySec(id) {
   $('#sy-oneri').hidden = true;
-  if (id) { syUrun = S.stok.find(u => u.id === id); $('#sy-kod').value = syUrun.ref; $('#sy-secili').textContent = (syUrun.marka ? syUrun.marka + ' · ' : '') + (syUrun.aciklama || ''); $('#sy-yeni').hidden = true; }
+  if (id) { syUrun = urunId(id); $('#sy-kod').value = syUrun.ref; $('#sy-secili').textContent = (syUrun.marka ? syUrun.marka + ' · ' : '') + (syUrun.aciklama || ''); $('#sy-yeni').hidden = true; }
   else { syUrun = null; $('#sy-secili').textContent = 'Listede olmayan ürün — açıklamasını yaz'; $('#sy-yeni').hidden = false; }
   if (id) { $('#sy-miktar').focus(); $('#sy-miktar').select(); }
   else $('#sy-aciklama').focus();
@@ -219,7 +224,7 @@ async function syKapat(id) {
     toast('Stoklar güncelleniyor…');
     let n = 0;
     for (const x of g) {
-      const u = (x.girisler.find(k => k.stokId) && S.stok.find(z => z.id === x.girisler.find(k => k.stokId).stokId)) || urunBul(x.ref);
+      const u = (x.girisler.find(k => k.stokId) && urunId(x.girisler.find(k => k.stokId).stokId)) || urunBul(x.ref);
       const o = u ? {...u, oncekiStok: u.sayimId === id && 'oncekiStok' in u ? u.oncekiStok : (u.stok ?? ''), stok: x.toplam, sayimTarih: s.tarih, sayimId: id} : {ref: x.ref, aciklama: x.aciklama, marka: x.marka, birim: x.birim, stok: x.toplam, fiyat: '', para: '₺', sayimTarih: s.tarih, sayimId: id, kaynak: 'Stok sayımı ' + trT(s.tarih)};
       delete o._ix;
       if (await kaydet('stok', o)) n++;
@@ -277,12 +282,12 @@ $('#sy-oneri').onclick = e => { const b = e.target.closest('[data-syu]'); if (b)
 $('#sy-miktar').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); syEkle(); } };
 $('#sy-ekle').onclick = syEkle;
 $('#sy-yok').onclick = () => { sySec(''); const a = $('#sy-aciklama'); if (!$('#sy-kod').value.trim()) $('#sy-kod').focus(); else a.focus(); };
-$('#sy-ara').oninput = e => { syFiltre = e.target.value; sayimCiz(); };
+$('#sy-ara').oninput = gec(e => { syFiltre = e.target.value; sayimCiz(); });
 $('#sy-toplam').onclick = e => {
   const r = e.target.closest('[data-syg]'); if (r) { syGrupDetay(r.dataset.syg); return; }
   const y = e.target.closest('[data-sysay]'); if (!y) return;
   const s = S.sayimlar.find(x => x.id === sayimAktif); if (!s || s.durum === 'kapali') return;
-  if (matchMedia('(max-width:760px)').matches) { sayimModu(sayimAktif); smMiktar(S.stok.find(u => u.id === y.dataset.sysay)); }
+  if (matchMedia('(max-width:760px)').matches) { sayimModu(sayimAktif); smMiktar(urunId(y.dataset.sysay)); }
   else { sySec(y.dataset.sysay); window.scrollTo({top: 0, behavior: 'smooth'}); }
 };
 $('#sy-son').onclick = async e => { const d = e.target.closest('[data-syduz]'); if (d) { syDuzeltForm(d.dataset.syduz); return; } const b = e.target.closest('[data-sysil]'); if (b) { await sySil(b.dataset.sysil); toast('Giriş geri alındı'); } };
@@ -354,8 +359,8 @@ function smAra(q = '') {
     const y3 = box.querySelector('#smo-yok3'); if (y3) y3.onclick = () => smMiktar(null, inp.value.trim());
   };
   inp.oninput = gec(ciz);
-  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const f = b.querySelector('[data-u]'); if (f) smMiktar(S.stok.find(u => u.id === f.dataset.u)); } };
-  b.querySelector('#smo-sonuc').onclick = e => { const x = e.target.closest('[data-u]'); if (x) smMiktar(S.stok.find(u => u.id === x.dataset.u)); };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const f = b.querySelector('[data-u]'); if (f) smMiktar(urunId(f.dataset.u)); } };
+  b.querySelector('#smo-sonuc').onclick = e => { const x = e.target.closest('[data-u]'); if (x) smMiktar(urunId(x.dataset.u)); };
   b.querySelector('#smo-yok').onclick = () => smMiktar(null, inp.value.trim());
   b.querySelector('#smo-foto').onclick = () => syDosyaSec(sm.id, sm.konum);
   ciz(); smSon();

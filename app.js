@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.33.2';
+const APP_VERSION = '1.33.3';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -50,19 +50,28 @@ function kodIcindeBul(s) {
   for (let L = Math.min(n.length - 1, 40); L >= 6; L--) for (let i = 0; i + L <= n.length; i++) { const u = kiIdx.get(n.slice(i, i + L)); if (u) return u; }
   return null;
 }
-const urunBul = ref => { const n = refN(ref); return n ? S.stok.find(u => refN(u.ref) === n) || kodIcindeBul(ref) : null; };
+// Ürün haritaları: id → ürün ve normalleşmiş kod → ürünler. 60 bin ürünü her aramada baştan taramak sayım ekranını donduruyordu; liste ya da bir ürün değişince (stokSurum) yeniden kurulur
+let stokSurum = 0, haritaAnahtar = '', haritaId = new Map(), haritaKod = new Map();
+function urunHaritalari() {
+  const anahtar = S.stok.length + ':' + stokSurum; if (anahtar === haritaAnahtar) return;
+  haritaId = new Map(); haritaKod = new Map();
+  for (const u of S.stok) { if (!haritaId.has(u.id)) haritaId.set(u.id, u); const k = refN(u.ref); if (k) { const l = haritaKod.get(k); if (l) l.push(u); else haritaKod.set(k, [u]); } }
+  haritaAnahtar = anahtar;
+}
+const urunId = id => { urunHaritalari(); return haritaId.get(id); };
+const urunBul = ref => { const n = refN(ref); if (!n) return null; urunHaritalari(); const l = haritaKod.get(n); return (l && l[0]) || kodIcindeBul(ref); };
 // Marka biliniyorsa onunla, bilinmiyorsa koda göre ürün bul (aynı kod birden fazla markada olabilir)
 function urunBulMarka(ref, marka) {
-  const n = refN(ref); if (!n) return null; const l = S.stok.filter(u => refN(u.ref) === n); if (!l.length) return null;
+  const n = refN(ref); if (!n) return null; urunHaritalari(); const l = haritaKod.get(n); if (!l || !l.length) return null;
   const m = nrmTR(marka || ''); return (m && l.find(u => nrmTR(u.marka || '') === m)) || l[0];
 }
 
 // ── Sayımdan canlı stok: sayım kapanmadan da sayılan miktar, teklif verirken stok olarak görünsün
 let skAnahtar = '', skHarita = null;
 function sayimStokHaritasi() {
-  const anahtar = [S.sayim_kalem.length, S.sayimlar.length, S.stok.length].join('|');
+  const anahtar = [S.sayim_kalem.length, S.sayimlar.length, S.stok.length, stokSurum, kalemSurum].join('|');
   if (skHarita && skAnahtar === anahtar) return skHarita;
-  const sayim = new Map(S.sayimlar.map(s => [s.id, s])), idx = new Map(S.stok.map(u => [u.id, u])), per = new Map();
+  urunHaritalari(); const sayim = new Map(S.sayimlar.map(s => [s.id, s])), idx = haritaId, per = new Map();
   S.sayim_kalem.forEach(k => {
     const u = (k.stokId && idx.get(k.stokId)) || urunBulMarka(k.ref, k.marka); if (!u) return;
     if (!per.has(u.id)) per.set(u.id, new Map());
@@ -154,9 +163,9 @@ const BE = DEMO ? {
     const ana = COLS.filter(c => c !== 'stok');
     const sonuc = await Promise.all(ana.map(c => hepsi(c)));   // map(hepsi) ikinci parametre olarak indeks geçirirdi
     sonuc.forEach((rows, i) => { S[ana[i]] = rows.map(rowToObj); });
-    STOK_DURUM.bitti = false; S.stok = []; ixSira = 0;
+    STOK_DURUM.bitti = false; S.stok = []; ixSira = 0; stokSurum++;
     let stokN = 0;   // gelen parçalar tek tek eklenir: nesneler yeniden oluşmaz, arama indeksi ve düzen korunur
-    const stokEkle = rows => { for (; stokN < rows.length; stokN++) S.stok.push(rowToObj(rows[stokN])); };
+    const stokEkle = rows => { for (; stokN < rows.length; stokN++) S.stok.push(rowToObj(rows[stokN])); stokSurum++; };
     hepsi('stok', (rows, toplam) => { stokEkle(rows); STOK_DURUM.toplam = toplam; urunIndeksIsit(); window.dispatchEvent(new Event('stok-ilerleme')); })
       .then(rows => { stokEkle(rows); STOK_DURUM.bitti = true; STOK_DURUM.toplam = S.stok.length; urunIndeksIsit(); degisti('stok'); window.dispatchEvent(new Event('stok-ilerleme')); })
       .catch(e => { console.warn('stok', e); STOK_DURUM.bitti = true; window.dispatchEvent(new Event('stok-ilerleme')); });
@@ -241,7 +250,8 @@ function setSync(cls, txt) { const s = $('#sync'); s.className = 'sync ' + cls; 
 // ═══ DEĞİŞİKLİK → ÇİZİM ═══
 let cizZaman = null;
 const kirli = new Set();
-function degisti(col) { kirli.add(col); clearTimeout(cizZaman); cizZaman = setTimeout(() => { const k = [...kirli]; kirli.clear(); ciz(k); }, 30); }
+let kalemSurum = 0, stokKirli = true;   // stok sayfası açılınca (git) tazelenir
+function degisti(col) { if (col === 'stok') stokSurum++; if (col === 'sayim_kalem' || col === 'sayimlar') kalemSurum++; kirli.add(col); clearTimeout(cizZaman); cizZaman = setTimeout(() => { const k = [...kirli]; kirli.clear(); ciz(k); }, 30); }
 function ciz(cols) {
   if (cols.includes('teklifler')) { tekliflerCiz(); }
   if (cols.includes('siparisler') && typeof siparislerCiz === 'function') { siparislerCiz(); if (typeof dpCiz === 'function') dpCiz(); }
@@ -249,7 +259,7 @@ function ciz(cols) {
   if ((cols.includes('sayimlar') || cols.includes('sayim_kalem')) && typeof sayimCiz === 'function') sayimCiz();
   if (cols.includes('musteri') || cols.includes('bakiye')) cariKirli = true;
   if (cols.includes('musteri') || cols.includes('hareket') || cols.includes('bakiye')) { musteriCiz(); if (cols.includes('musteri')) firmaListesi(); }
-  if (cols.includes('stok')) stokCiz();
+  if (cols.includes('stok')) { if (aktifSayfa === 'stok') stokCiz(); else stokKirli = true; }
   if (cols.includes('gorevler') || cols.includes('bakiye') || cols.includes('siparisler')) takvimCiz();
   dashboardCiz();
   if (aktifSayfa === 'finans') finansCiz();
@@ -280,6 +290,7 @@ function git(p) {
   $('#page-title').textContent = BASLIK[p];
   if (p === 'finans') finansCiz();
   if (p === 'takvim') takvimCiz();
+  if (p === 'stok' && stokKirli) { stokKirli = false; stokCiz(); }
   if (p === 'satinalma' && typeof saCiz === 'function') { saYukle(); saCiz(); }
   if (p === 'teklif') firmaListesi();
   if (p === 'rapor' && typeof raporCiz === 'function') raporCiz();
@@ -1164,13 +1175,15 @@ $('#m-xlsx').onclick = () => cariDisa('excel');
 // STOK
 // ═══════════════════════════════════════════
 let sMarka = '';
+const trKol = new Intl.Collator('tr');
+let stokSira = [], stokSiraAnahtar = '';
 function stokCiz() {
   const markalar = [...new Set(S.stok.map(u => u.marka).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
   const sm = $('#s-marka'); if (sm.dataset.n !== String(markalar.length)) { sm.innerHTML = '<option value="">Tüm markalar</option>' + markalar.map(m => `<option>${esc(m)}</option>`).join(''); sm.dataset.n = markalar.length; }
   if (sMarka && !markalar.includes(sMarka)) sMarka = ''; sm.value = sMarka;
   const q = $('#s-ara').value.trim(), d = $('#s-durum').value;
-  let l = (q ? urunAra(q) : S.stok.slice()).filter(u => (!sMarka || u.marka === sMarka) && (!d || stokDurum(u) === d));
-  if (!q) l.sort((a, b) => (a.marka || '').localeCompare(b.marka || '', 'tr') || (a.ref || '').localeCompare(b.ref || ''));
+  if (!q && stokSiraAnahtar !== S.stok.length + ':' + stokSurum) { stokSiraAnahtar = S.stok.length + ':' + stokSurum; stokSira = S.stok.slice().sort((a, b) => trKol.compare(a.marka || '', b.marka || '') || trKol.compare(a.ref || '', b.ref || '')); }
+  let l = (q ? urunAra(q) : stokSira).filter(u => (!sMarka || u.marka === sMarka) && (!d || stokDurum(u) === d));
   const krit = S.stok.filter(u => ['kritik', 'yok'].includes(stokDurum(u))).length;
   $('#s-ozet').textContent = `${S.stok.length.toLocaleString('tr-TR')} ürün · ${markalar.length} marka${krit ? ' · ' + krit + ' kritik' : ''}${l.length > 300 ? ' · ilk 300 gösteriliyor, aramayla daralt' : ''}`;
   const pill = {yeterli: ['Yeterli', 'p-green'], kritik: ['Kritik', 'p-red'], yok: ['Yok', 'p-gray'], bilinmiyor: ['—', 'p-gray']};
@@ -1180,7 +1193,7 @@ function stokCiz() {
 $('#s-ara').oninput = gec(stokCiz, 140); $('#s-durum').onchange = stokCiz;
 $('#s-marka').onchange = e => { sMarka = e.target.value; stokCiz(); };
 function urunForm(id) {
-  const u = id ? S.stok.find(x => x.id === id) : {}; if (id && !u) return;
+  const u = id ? urunId(id) : {}; if (id && !u) return;
   const sh = sheet(id ? u.ref : 'Yeni ürün', `<div class="fg">
     <div class="f"><label for="uf-ref">Referans *</label><input class="inp" id="uf-ref" value="${esc(u.ref)}" autocapitalize="characters"></div>
     <div class="f"><label for="uf-ac">Açıklama</label><input class="inp" id="uf-ac" value="${esc(u.aciklama)}"></div>
