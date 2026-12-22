@@ -1,6 +1,6 @@
 'use strict';
 /* Ceylan Ofis — uygulama mantığı */
-const APP_VERSION = '1.33.3';
+const APP_VERSION = '1.33.4';
 const CFG = window.CEYLAN_CONFIG || {};
 const DEMO = !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) || typeof supabase === 'undefined';
 
@@ -133,6 +133,33 @@ const A = {
 const rowToObj = r => ({...(r.veri || {}), id: r.id, by: r.by || null, at: r.at || null});
 const bodyOf = o => { const b = {}; Object.keys(o).forEach(k => { if (!['id','by','at'].includes(k) && o[k] !== undefined) b[k] = o[k]; }); return b; };
 
+// ═══ ÜRÜN ÖNBELLEĞİ (IndexedDB): 60 bin ürün her açılışta baştan indirilmez; telefonda saklanır, yalnız değişenler çekilir ═══
+const STOK_KOVA = 64;
+const stokKova = id => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0; return (h >>> 0) % STOK_KOVA; };
+const stokDbAc = () => new Promise((res, rej) => { const r = indexedDB.open('ceylan-stok', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const stokDbAl = (db, k) => new Promise((res, rej) => { const q = db.transaction('k').objectStore('k').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+const stokDbYaz = (db, k, v) => new Promise((res, rej) => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+const enYeniGz = (rows, ilk) => rows.reduce((m, r) => (r.gz && (!m || new Date(r.gz) > new Date(m))) ? r.gz : m, ilk || null);
+async function stokOnbellekYaz(rows) {
+  try {
+    const sync = enYeniGz(rows); if (!sync) return;   // gz sütunu yoksa önbellek kullanılmaz
+    const db = await stokDbAc(), kovalar = Array.from({length: STOK_KOVA}, () => []);
+    for (const r of rows) kovalar[stokKova(r.id)].push(r);
+    for (let k = 0; k < STOK_KOVA; k++) { await stokDbYaz(db, 'b' + k, kovalar[k]); await new Promise(r => setTimeout(r, 0)); }
+    await stokDbYaz(db, 'meta', {sync, t: Date.now(), n: rows.length});
+  } catch (e) { console.warn('önbellek yazılamadı', e); }
+}
+async function stokOnbellekDelta(db, meta, yeni) {
+  const gr = new Map();
+  for (const r of yeni) { const k = stokKova(r.id); (gr.get(k) || gr.set(k, []).get(k)).push(r); }
+  for (const [k, rs] of gr) {
+    const mevcut = await stokDbAl(db, 'b' + k) || [], ix = new Map(mevcut.map((r, i) => [r.id, i]));
+    for (const r of rs) { const i = ix.get(r.id); if (i === undefined) mevcut.push(r); else mevcut[i] = r; }
+    await stokDbYaz(db, 'b' + k, mevcut);
+  }
+  await stokDbYaz(db, 'meta', {...meta, sync: enYeniGz(yeni, meta.sync)});
+}
+
 const BE = DEMO ? {
   async yukle() { COLS.forEach(c => { const a = lsGet('co_' + c, []); S[c] = Array.isArray(a) ? a : []; }); P = {demo: {ad: 'Hasret Can Ceran', rol: 'sahip', finans: true}}; const a = lsGet('co_ayarlar', {}); Object.keys(A).forEach(k => { if (a[k]) A[k] = {...A[k], ...a[k]}; }); },
   async ayarYaz(id, veri) { A[id] = veri; lsSet('co_ayarlar', A); ayarlarCiz(); return true; },
@@ -164,11 +191,44 @@ const BE = DEMO ? {
     const sonuc = await Promise.all(ana.map(c => hepsi(c)));   // map(hepsi) ikinci parametre olarak indeks geçirirdi
     sonuc.forEach((rows, i) => { S[ana[i]] = rows.map(rowToObj); });
     STOK_DURUM.bitti = false; S.stok = []; ixSira = 0; stokSurum++;
-    let stokN = 0;   // gelen parçalar tek tek eklenir: nesneler yeniden oluşmaz, arama indeksi ve düzen korunur
-    const stokEkle = rows => { for (; stokN < rows.length; stokN++) S.stok.push(rowToObj(rows[stokN])); stokSurum++; };
-    hepsi('stok', (rows, toplam) => { stokEkle(rows); STOK_DURUM.toplam = toplam; urunIndeksIsit(); window.dispatchEvent(new Event('stok-ilerleme')); })
-      .then(rows => { stokEkle(rows); STOK_DURUM.bitti = true; STOK_DURUM.toplam = S.stok.length; urunIndeksIsit(); degisti('stok'); window.dispatchEvent(new Event('stok-ilerleme')); })
-      .catch(e => { console.warn('stok', e); STOK_DURUM.bitti = true; window.dispatchEvent(new Event('stok-ilerleme')); });
+    const bildir = () => { urunIndeksIsit(); window.dispatchEvent(new Event('stok-ilerleme')); };
+    const stokTam = () => {   // tam yükleme: gelen parçalar tek tek eklenir, bitince telefona kaydedilir
+      let stokN = 0;
+      const stokEkle = rows => { for (; stokN < rows.length; stokN++) S.stok.push(rowToObj(rows[stokN])); stokSurum++; };
+      return hepsi('stok', (rows, toplam) => { stokEkle(rows); STOK_DURUM.toplam = toplam; bildir(); })
+        .then(rows => { stokEkle(rows); STOK_DURUM.bitti = true; STOK_DURUM.toplam = S.stok.length; bildir(); degisti('stok'); stokOnbellekYaz(rows); });
+    };
+    (async () => {
+      let db = null, meta = null;
+      try { db = await stokDbAc(); meta = await stokDbAl(db, 'meta'); } catch (e) { db = null; }
+      if (db && meta && meta.sync && Date.now() - meta.t < 3 * 864e5) {
+        try {
+          for (let k = 0; k < STOK_KOVA; k++) {
+            const rows = await stokDbAl(db, 'b' + k) || [];
+            for (const r of rows) S.stok.push(rowToObj(r));
+            stokSurum++; STOK_DURUM.toplam = S.stok.length;
+            if (k % 8 === 7) { bildir(); await new Promise(r => setTimeout(r, 0)); }
+          }
+          // yalnız değişenleri çek (gz > son eşitleme), sayı tutmazsa baştan yükle
+          const since = new Date(new Date(meta.sync).getTime() - 60000).toISOString(), yeni = [];
+          for (let from = 0; ; from += 1000) {
+            const {data, error} = await sb.from('stok').select('*').gt('gz', since).order('gz').range(from, from + 999);
+            if (error) throw error; yeni.push(...data); if (data.length < 1000) break;
+          }
+          if (yeni.length) {
+            const ix = new Map(S.stok.map((o, i) => [o.id, i]));
+            for (const r of yeni) { const o = rowToObj(r), i = ix.get(o.id); if (i === undefined) { ix.set(o.id, S.stok.length); S.stok.push(o); } else S.stok[i] = o; }
+            await stokOnbellekDelta(db, meta, yeni);
+          }
+          const {count, error: e1} = await sb.from('stok').select('id', {count: 'exact', head: true});
+          if (e1) throw e1;
+          if (count !== S.stok.length) throw new Error('sayi-tutmadi');
+          stokSurum++; STOK_DURUM.bitti = true; STOK_DURUM.toplam = S.stok.length; bildir(); degisti('stok');
+          return;
+        } catch (e) { console.warn('stok önbellek', e); S.stok = []; ixSira = 0; stokSurum++; }
+      }
+      await stokTam();
+    })().catch(e => { console.warn('stok', e); STOK_DURUM.bitti = true; window.dispatchEvent(new Event('stok-ilerleme')); });
     await profilYukle();
     await ayarYukle();
   },
